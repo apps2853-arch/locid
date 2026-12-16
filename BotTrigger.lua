@@ -1,6 +1,6 @@
 -- Standalone practice-dummy trigger. Run after the client has initialized.
 -- Practice-only aim and trigger for dummy entities; never selects player entities.
--- v8.1: fix HUD initialization; isolate visuals and optional module startup.
+-- v8.2: native practice spear shortcut and live movement diagnostics.
 local RS = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -139,7 +139,7 @@ vmMark.Parent = vmTab
 
 local combatPage = make("ScrollingFrame", frame, {
     BackgroundTransparency = 1, BorderSizePixel=0, Position = UDim2.fromOffset(93,41),
-    Size = UDim2.fromOffset(261,220), CanvasSize = UDim2.fromOffset(0,224),
+    Size = UDim2.fromOffset(261,220), CanvasSize = UDim2.fromOffset(0,272),
     ScrollBarThickness=2, ScrollBarImageColor3=palette.muted, ScrollingDirection=Enum.ScrollingDirection.Y,
 })
 local visualPage = make("Frame", frame, {
@@ -193,6 +193,60 @@ hairline(combatPage, UDim2.fromOffset(2,132), UDim2.new(1,-4,0,1))
 utility.totemButton, utility.totemStatus, utility.paintTotem = createSwitch(combatPage, "Auto Totem", "Disabled", 134, 40)
 hairline(combatPage, UDim2.fromOffset(2,176), UDim2.new(1,-4,0,1))
 utility.potionButton, utility.potionStatus, utility.paintPotion = createSwitch(combatPage, "Auto Potion", "Disabled", 178, 40)
+hairline(combatPage, UDim2.fromOffset(2,220), UDim2.new(1,-4,0,1))
+utility.spearButton, utility.spearStatus, utility.paintSpear = createSwitch(combatPage, "Auto Spear", "Disabled", 222, 42)
+utility.spearEnabled=false
+utility.mobileSpear=plainButton(root,"SPEAR",UDim2.fromScale(0.79,0.31),UDim2.fromOffset(62,46))
+utility.mobileSpear.AnchorPoint=Vector2.new(0.5,0.5)
+utility.mobileSpear.TextSize=12
+utility.mobileSpear.Visible=false
+utility.mobileSpear.ZIndex=4
+glass(utility.mobileSpear,9,0.13)
+utility.spearHint=label(utility.mobileSpear,"",9,UDim2.new(0.5,-70,1,5),UDim2.fromOffset(140,18),palette.text,Enum.Font.GothamMedium)
+utility.spearHint.TextXAlignment=Enum.TextXAlignment.Center
+utility.spearHint.TextStrokeTransparency=0.35
+utility.spearHint.ZIndex=4
+utility.spearHint.Visible=false
+utility.moveTab=plainButton(frame,"Movement",UDim2.fromOffset(8,149),UDim2.fromOffset(66,31))
+utility.moveTab.TextSize=10
+utility.moveTab.TextXAlignment=Enum.TextXAlignment.Left
+make("UIPadding",utility.moveTab,{PaddingLeft=UDim.new(0,7)})
+utility.moveMark=combatMark:Clone()
+utility.moveMark.Parent=utility.moveTab
+utility.movePage=make("Frame",frame,{
+    BackgroundTransparency=1,Position=UDim2.fromOffset(93,41),Size=UDim2.fromOffset(261,220),Visible=false,
+})
+do
+    local page=utility.movePage
+    label(page,"Horizontal speed",12,UDim2.fromOffset(2,0),UDim2.new(1,-4,0,19),palette.muted)
+    utility.bpsLabel=label(page,"-- BPS",31,UDim2.fromOffset(2,19),UDim2.new(1,-4,0,39),palette.text,Enum.Font.GothamBold)
+    utility.bpsTrack=make("Frame",page,{
+        BackgroundColor3=palette.surface,BorderSizePixel=0,Position=UDim2.fromOffset(2,64),Size=UDim2.new(1,-6,0,6),
+    })
+    round(utility.bpsTrack,3)
+    utility.bpsFill=make("Frame",utility.bpsTrack,{
+        Size=UDim2.fromScale(0,1),BorderSizePixel=0,BackgroundColor3=palette.accent,
+    })
+    round(utility.bpsFill,3)
+    utility.bpsGoal=6
+    label(page,"Training goal",12,UDim2.fromOffset(2,80),UDim2.fromOffset(110,31))
+    local value=label(page,"6.0 BPS",12,UDim2.new(1,-119,0,80),UDim2.fromOffset(55,31),palette.text,Enum.Font.GothamMedium)
+    value.TextXAlignment=Enum.TextXAlignment.Center
+    local minus=plainButton(page,"-",UDim2.new(1,-151,0,80),UDim2.fromOffset(28,31))
+    local plus=plainButton(page,"+",UDim2.new(1,-60,0,80),UDim2.fromOffset(28,31))
+    minus.BackgroundTransparency=0.35
+    plus.BackgroundTransparency=0.35
+    local function stepGoal(delta)
+        utility.bpsGoal=math.clamp(utility.bpsGoal+delta,1,15)
+        value.Text=string.format("%.1f BPS",utility.bpsGoal)
+    end
+    minus.Activated:Connect(function() stepGoal(-0.5) end)
+    plus.Activated:Connect(function() stepGoal(0.5) end)
+    hairline(page,UDim2.fromOffset(2,119),UDim2.new(1,-6,0,1))
+    utility.stuckLabel=label(page,"Stuck block: --",12,UDim2.fromOffset(2,127),UDim2.new(1,-6,0,22),palette.muted)
+    utility.useLabel=label(page,"Item use: --",12,UDim2.fromOffset(2,151),UDim2.new(1,-6,0,22),palette.muted)
+    utility.moveNote=label(page,"Speed monitor only",10,UDim2.fromOffset(2,188),UDim2.new(1,-6,0,22),palette.muted)
+end
 
 local settings = {
     weather = "Off", shader = "Off", sky = "Default", swing = "Classic",
@@ -298,6 +352,7 @@ end)
 
 local function openTab(which)
     combatPage.Visible, visualPage.Visible, vmPage.Visible = which == "combat", which == "visual", which == "vm"
+    utility.movePage.Visible = which == "movement"
     local function paintTab(tab, marker, active)
         tab.BackgroundTransparency = active and 0.25 or 1
         tab.TextColor3 = active and palette.text or palette.muted
@@ -306,10 +361,12 @@ local function openTab(which)
     paintTab(combatTab, combatMark, which == "combat")
     paintTab(visualTab, visualMark, which == "visual")
     paintTab(vmTab, vmMark, which == "vm")
+    paintTab(utility.moveTab, utility.moveMark, which == "movement")
 end
 combatTab.Activated:Connect(function() openTab("combat") end)
 visualTab.Activated:Connect(function() openTab("visual") end)
 vmTab.Activated:Connect(function() openTab("vm") end)
+utility.moveTab.Activated:Connect(function() openTab("movement") end)
 openTab("combat")
 
 -- Minimal portrait HUD, no circular gauge. A mini target portrait is rendered
@@ -439,6 +496,7 @@ local blurTween
 local function setMenu(value)
     menuOpen = value
     frame.Visible = value
+    utility.mobileSpear.Visible = utility.spearEnabled and not value
     targetHud.Visible = false
     launchIcon.Text = value and "x" or "L"
     if blur then
@@ -506,6 +564,7 @@ local function updateResponsive()
     watermark.Position = UDim2.new(1,-12,0,13+35*hudScale)
     targetScale.Scale = math.max(0.45, math.min(1, size.X*0.42/210, size.Y*0.17/69))
     targetHud.Position = UDim2.fromScale(wide and 0.63 or 0.5,wide and 0.55 or 0.60)
+    utility.mobileSpear.Position = UDim2.fromScale(wide and 0.79 or 0.83,wide and 0.31 or 0.25)
     clampPosition(frame.Position.X.Scale*size.X, frame.Position.Y.Scale*size.Y)
 end
 gui.Parent = playerGui
@@ -852,6 +911,8 @@ if not ok then
     utility.maceStatus.Text = "Module error"
     utility.totemStatus.Text = "Module error"
     utility.potionStatus.Text = "Module error"
+    utility.spearStatus.Text = "Module error"
+    utility.moveNote.Text = "Movement unavailable"
     warn("[DummyTrigger]", modules)
     return
 end
@@ -1127,6 +1188,7 @@ do
     local nextTotem,nextPotion=0,0
     local retryEffect={speed=0,strength=0}
     local transaction=nil
+    local spearTransaction=nil
     local potionSetter=nil
     local nativeSwap=nil
     local lastPracticeCheck,practicePresent=-math.huge,false
@@ -1198,6 +1260,149 @@ do
         return available() and not M.Inventory.isOpen() and not M.MouseLock.isFree()
             and not M.Keybind.isInputBlocked()
     end
+    -- Spear uses the normal keybind and its native SpearController override.
+    -- Restrict it to isolated dummy practice; never synthesize jab packets.
+    local function isolatedPractice()
+        local dummy=false
+        for _,e in M.Entities.getEntityViewList_5() do
+            if e.player and e.player~=Players.LocalPlayer then return false end
+            if not e.player and M.Entities.isDummy(e) then dummy=true end
+        end
+        return dummy
+    end
+    local function spearMessage(message)
+        utility.spearStatus.Text=message
+        utility.spearHint.Text=message
+        utility.spearHint.Visible=utility.spearEnabled
+        utility.spearHintUntil=time()+2.3
+    end
+    local function nativeSpearAction()
+        local keybinds=M.Config.keybinds
+        if type(keybinds)=="table" and type(keybinds.attack)=="table"
+            and type(M.Keybind.pressAction_5)=="function" then return "attack" end
+        return nil
+    end
+    local function spearInfo(stack)
+        local info=stack and M.Items[stack.itemId]
+        local level=info and info.enchantmentLookup and info.enchantmentLookup.lunge
+        if info and info.kind=="spear" and info.spear and type(level)=="number" and level>=1 then
+            return info,level
+        end
+        return nil
+    end
+    local function finishSpear(message)
+        local t=spearTransaction
+        spearTransaction=nil
+        utility.busy=false
+        if t and t.swapped and M.Inventory.getSelectedSlot_5()==t.slot and not M.Inventory.isOpen()
+            and not M.Camera.isViewDetached() then
+            M.Inventory.selectSlot_5(t.original)
+        end
+        utility.mobileSpear.Text="SPEAR"
+        utility.mobileSpear.BackgroundColor3=palette.glass
+        spearMessage(utility.spearEnabled and message or "Disabled")
+    end
+    local function startSpear()
+        if not utility.spearEnabled or menuOpen then return end
+        if utility.busy or spearTransaction then spearMessage("Busy");return end
+        local reason=utilityDependency({"Items","PvpArea"})
+        if reason then spearMessage(reason);return end
+        local attack=nativeSpearAction()
+        if not attack then spearMessage("Attack bind unavailable");return end
+        if not ready() or not isolatedPractice() then spearMessage("Solo dummy practice only");return end
+        if M.Keybind.isActionBlocked(attack) or M.Keybind.isActionDown(attack)
+            or M.Keybind.isActionDown("useItem") or M.Movement.isUsingItem()
+            or M.Combat.hasPendingSwing() or M.Powertool.isHoldingPowertool()
+            or not M.PvpArea.canUseWeaponsAt(M.Movement.getPosition()) then
+            spearMessage("Wait for attack");return
+        end
+        local slots=readSlots()
+        if not slots then spearMessage("Hotbar unavailable");return end
+        local original=M.Inventory.getSelectedSlot_5()
+        local bestSlot,bestLevel,bestId=nil,-1,nil
+        for i=1,9 do
+            local stack=slots[i]
+            local info,level=spearInfo(stack)
+            if info and stack.count>0 and (level>bestLevel or level==bestLevel and i==original) then
+                bestSlot,bestLevel,bestId=i,level,stack.itemId
+            end
+        end
+        if not bestSlot then spearMessage("Lunge spear in hotbar needed");return end
+        spearTransaction={original=original,slot=bestSlot,id=bestId,attack=attack,swapped=bestSlot~=original,
+            stage="charge",started=time(),deadline=time()+3.0}
+        utility.busy=true
+        utility.mobileSpear.Text="WAIT"
+        utility.mobileSpear.BackgroundColor3=palette.accentDark
+        spearMessage("Selecting spear")
+        if bestSlot~=original then M.Inventory.selectSlot_5(bestSlot) end
+    end
+    local function spearTick()
+        local t=spearTransaction
+        if not t then return end
+        if not utility.spearEnabled or not ready() or not isolatedPractice() then finishSpear("Cancelled");return end
+        if M.Inventory.getSelectedSlot_5()~=t.slot then
+            finishSpear("Slot changed");return
+        end
+        local now=time()
+        if t.stage=="charge" then
+            if now>t.deadline then finishSpear("Charge timed out");return end
+            local stack=M.Inventory.getSelectedStack()
+            local info=spearInfo(stack)
+            if not info or stack.itemId~=t.id then finishSpear("Spear changed");return end
+            if not M.PvpArea.canUseWeaponsAt(M.Movement.getPosition())
+                or M.Keybind.isActionBlocked(t.attack) or M.Keybind.isActionDown(t.attack)
+                or M.Keybind.isActionDown("useItem") or M.Movement.isUsingItem() then
+                finishSpear("Attack unavailable");return
+            end
+            local rate=M.Properties.getTickRate()
+            if now-t.started<2/math.max(rate,1) or M.Combat.hasPendingSwing()
+                or not M.Strength.canAttackWithItem(info,0) then
+                utility.spearStatus.Text="Waiting for charge";return
+            end
+            t.stage="jab"
+            t.deadline=now+0.65
+            t.firedAt=now
+            t.previousSwing=M.Viewmodel.getSwingStartTime()
+            M.Keybind.pressAction_5(t.attack)
+            spearMessage("Native jab")
+        elseif t.stage=="jab" then
+            local swing=M.Viewmodel.getSwingStartTime()
+            if swing and swing~=t.previousSwing and not M.Combat.hasPendingSwing()
+                and now-t.firedAt>=1/math.max(M.Properties.getTickRate(),1) then
+                finishSpear("Jab / slot restored")
+            elseif now>=t.deadline then
+                finishSpear("Jab not confirmed")
+            end
+        end
+    end
+    utility.spearButton.Activated:Connect(function()
+        if utility.spearEnabled then
+            utility.spearEnabled=false
+            if spearTransaction then
+                local ok=pcall(finishSpear,"Disabled")
+                if not ok then spearTransaction=nil;utility.busy=false end
+            end
+        else
+            local reason=utilityDependency({"Items","PvpArea"})
+            if reason or not nativeSpearAction() then
+                utility.paintSpear(false,true)
+                utility.spearStatus.Text=reason or "Attack bind unavailable";return
+            end
+            utility.spearEnabled=true
+        end
+        utility.paintSpear(utility.spearEnabled,false)
+        utility.mobileSpear.Visible=utility.spearEnabled and not menuOpen
+        utility.spearHint.Visible=false
+        utility.spearStatus.Text=utility.spearEnabled and "Tap SPEAR in practice" or "Disabled"
+    end)
+    utility.mobileSpear.Activated:Connect(function()
+        local good,err=pcall(startSpear)
+        if not good then
+            if spearTransaction then pcall(finishSpear,"Runtime error") end
+            utility.spearStatus.Text="Runtime error: see console"
+            warn("[LUCID Spear]",err)
+        end
+    end)
     local function totemTick()
         if time()<nextTotem then return end
         nextTotem=time()+0.16
@@ -1335,7 +1540,7 @@ do
         local now=time()
         local t=transaction
         if not t then
-            if not utility.potionEnabled or now<nextPotion then return end
+            if not utility.potionEnabled or utility.busy or now<nextPotion then return end
             nextPotion=now+0.20
             if not ready() then utility.potionStatus.Text="Paused / practice only";return end
             if not M.Movement.isOnGround() or M.Movement.isUsingItem() or M.Movement.isGliding()
@@ -1467,6 +1672,16 @@ do
         utility.potionStatus.Text=utility.potionEnabled and "Checking effects" or "Disabled"
     end)
     RunService:BindToRenderStep(UTILITY_STEP,Enum.RenderPriority.Camera.Value+4,function()
+        if utility.spearHintUntil and time()>=utility.spearHintUntil then utility.spearHint.Visible=false end
+        if spearTransaction then
+            local good,err=pcall(spearTick)
+            if not good then
+                pcall(finishSpear,"Runtime error")
+                spearTransaction=nil;utility.busy=false
+                utility.spearStatus.Text="Runtime error: see console"
+                warn("[LUCID Spear]",err)
+            end
+        end
         if utility.totemEnabled and not utility.busy then
             local ok,err=pcall(totemTick)
             if not ok then
@@ -1487,9 +1702,59 @@ do
     end)
     gui.Destroying:Connect(function()
         utility.totemEnabled=false;utility.potionEnabled=false;utility.maceEnabled=false
+        utility.spearEnabled=false
+        if spearTransaction then pcall(finishSpear,"Disabled") end
         RunService:UnbindFromRenderStep(UTILITY_STEP)
         if transaction then pcall(endTransaction,transaction,"Disabled") end
     end)
+end
+
+-- Read-only BPS meter: MovementController positions are already in blocks.
+-- The target is a training goal, not a velocity override.
+do
+    local previous,elapsed,filtered=nil,0,nil
+    local sampleConnection=RunService.RenderStepped:Connect(function(dt)
+        elapsed+=dt
+        if elapsed<0.25 then return end
+        local interval=elapsed
+        elapsed=0
+        local ok,err=pcall(function()
+            if not M.Physics.isWorldLoaded() or M.Camera.isViewDetached() or M.Entities.isLocalSpectating() then
+                previous=nil;filtered=nil
+                utility.bpsLabel.Text="-- BPS"
+                utility.bpsFill.Size=UDim2.fromScale(0,1)
+                utility.stuckLabel.Text="Stuck block: --"
+                utility.useLabel.Text="Item use: --"
+                return
+            end
+            local position=M.Movement.getPosition()
+            if previous and interval<=1.5 then
+                local delta=position-previous
+                local measured=math.sqrt(delta.X*delta.X+delta.Z*delta.Z)/interval
+                if measured<=80 then
+                    filtered=filtered and filtered+(measured-filtered)*0.65 or measured
+                    utility.bpsLabel.Text=string.format("%.1f BPS",filtered)
+                    utility.bpsFill.Size=UDim2.fromScale(math.clamp(filtered/utility.bpsGoal,0,1),1)
+                else
+                    filtered=nil
+                    utility.bpsLabel.Text="-- BPS"
+                    utility.bpsFill.Size=UDim2.fromScale(0,1)
+                end
+            end
+            previous=position
+            local stuck=M.Physics.isStuckInBlock(position,M.Movement.getPose())
+            utility.stuckLabel.Text=stuck and "Stuck block: yes" or "Stuck block: no"
+            utility.useLabel.Text=M.Movement.isUsingItem() and "Item use: active" or "Item use: idle"
+            utility.moveNote.Text="Practice goal (read-only)"
+            utility.moveWarned=false
+        end)
+        if not ok then
+            previous=nil;filtered=nil
+            utility.moveNote.Text="Movement API unavailable"
+            if not utility.moveWarned then warn("[LUCID Movement]",err);utility.moveWarned=true end
+        end
+    end)
+    gui.Destroying:Connect(function() sampleConnection:Disconnect() end)
 end
 
 -- Cosmetic-only postrender transforms. Work from actual visible camera descendants
@@ -1833,5 +2098,5 @@ gui.Destroying:Connect(function()
     RunService:UnbindFromRenderStep(STEP)
 end)
 
-scopeLabel.Text="READY  8.1"
-print("[LUCID 8.1] Core and visuals initialized")
+scopeLabel.Text="READY  8.2"
+print("[LUCID 8.2] Core and visuals initialized")
