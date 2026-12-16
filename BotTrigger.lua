@@ -1,6 +1,6 @@
 -- Standalone practice-dummy trigger. Run after the client has initialized.
 -- Practice-only aim and trigger for dummy entities; never selects player entities.
--- v8.2: native practice spear shortcut and live movement diagnostics.
+-- v8.3: integrated Movement Lab controls for the isolated Roblox Studio server.
 local RS = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -597,6 +597,118 @@ gui.Destroying:Connect(function()
     if blurTween then blurTween:Cancel() end
     if blur then blur:Destroy() end
 end)
+
+-- Optional original Studio training backend. Never access or change the
+-- third-party movement simulation. In an ordinary game the read-only
+-- Movement tab and all other LUCID features continue to load as before.
+do
+    if RunService:IsStudio() then
+        local labFolder=RS:FindFirstChild("LucidMovementLab") or RS:WaitForChild("LucidMovementLab",8)
+        local labControl=labFolder and labFolder:WaitForChild("Control",5)
+        local blockSize=labFolder and labFolder:GetAttribute("StudsPerBlock")
+        if labFolder and labFolder:IsA("Folder") and labControl and labControl:IsA("RemoteEvent")
+            and type(blockSize)=="number" and blockSize>0 and blockSize<100 then
+            local player=Players.LocalPlayer
+            -- Studio's standalone Baseplate has no PvP modules. Route to the
+            -- lab before requiring those modules; do not expose inert tabs.
+            openTab("movement")
+            combatTab.Visible=false
+            visualTab.Visible=false
+            vmTab.Visible=false
+            utility.moveTab.Position=UDim2.fromOffset(8,44)
+            scopeLabel.Text="LAB  8.3"
+            for _,child in ipairs(utility.movePage:GetChildren()) do child:Destroy() end
+
+            local page=utility.movePage
+            local bps=label(page,"-- BPS",24,UDim2.fromOffset(2,0),UDim2.fromOffset(132,31),palette.text,Enum.Font.GothamBold)
+            local target=label(page,"Allowed: --",11,UDim2.new(1,-119,0,0),UDim2.fromOffset(115,29),palette.accent,Enum.Font.GothamMedium)
+            target.TextXAlignment=Enum.TextXAlignment.Right
+            local labState=label(page,"Studio movement practice",10,UDim2.fromOffset(2,31),UDim2.new(1,-4,0,14),palette.muted)
+            local rows={}
+            local function makeLabRow(name,attr,y)
+                local row=make("Frame", page, {
+                    BackgroundColor3=palette.surface,BackgroundTransparency=0.25,BorderSizePixel=0,
+                    Position=UDim2.fromOffset(0,y),Size=UDim2.new(1,-3,0,39),
+                })
+                round(row,6)
+                local toggle=plainButton(row,name.." OFF",UDim2.fromOffset(3,2),UDim2.fromOffset(91,35))
+                toggle.BackgroundTransparency=0.2
+                local minus=plainButton(row,"−",UDim2.fromOffset(98,2),UDim2.fromOffset(39,35))
+                minus.BackgroundTransparency=0.25
+                local value=label(row,"-- BPS",11,UDim2.fromOffset(139,0),UDim2.fromOffset(70,39),palette.text,Enum.Font.GothamMedium)
+                value.TextXAlignment=Enum.TextXAlignment.Center
+                local plus=plainButton(row,"+",UDim2.new(1,-43,0,2),UDim2.fromOffset(39,35))
+                plus.BackgroundTransparency=0.25
+                toggle.Activated:Connect(function()
+                    labControl:FireServer("toggle",name,player:GetAttribute("Lab"..name)~=true)
+                end)
+                local function step(delta)
+                    local current=player:GetAttribute("Lab"..attr)
+                    if type(current)=="number" then labControl:FireServer("bps",attr,current+delta) end
+                end
+                minus.Activated:Connect(function() step(-0.5) end)
+                plus.Activated:Connect(function() step(0.5) end)
+                rows[#rows+1]={name=name,attr=attr,toggle=toggle,value=value}
+            end
+            makeLabRow("NoWeb","WebBPS",49)
+            makeLabRow("NoSlow","EatBPS",93)
+            makeLabRow("Speed","SpeedBPS",137)
+            local eat=plainButton(page,"Eat (test)",UDim2.fromOffset(0,182),UDim2.fromOffset(166,36))
+            eat.BackgroundTransparency=0.2
+            eat.BackgroundColor3=palette.accentDark
+            local reset=plainButton(page,"Reset",UDim2.new(1,-89,0,182),UDim2.fromOffset(86,36))
+            reset.BackgroundTransparency=0.25
+            eat.Activated:Connect(function() labControl:FireServer("eat") end)
+            reset.Activated:Connect(function() labControl:FireServer("reset") end)
+
+            local previousRoot,previousPosition,elapsed=nil,nil,0
+            local failed=false
+            local function refreshLab(dt)
+                elapsed=elapsed+dt
+                if elapsed<0.20 then return end
+                local interval=elapsed
+                elapsed=0
+                local character=player.Character
+                local hrp=character and character:FindFirstChild("HumanoidRootPart")
+                local measured=0
+                if hrp and hrp==previousRoot and previousPosition and interval<1.5 then
+                    local delta=hrp.Position-previousPosition
+                    local sample=math.sqrt(delta.X*delta.X+delta.Z*delta.Z)/math.max(interval,0.001)/blockSize
+                    if sample<50 then measured=sample end
+                end
+                previousRoot=hrp
+                previousPosition=hrp and hrp.Position
+                bps.Text=string.format("%.1f BPS",measured)
+                target.Text=string.format("Allowed: %.1f",player:GetAttribute("LabAllowedBPS") or 0)
+                local remaining=math.max(0,(player:GetAttribute("LabEatUntil") or 0)-workspace:GetServerTimeNow())
+                local inArena=player:GetAttribute("LabInArena")==true
+                local web=player:GetAttribute("LabInWeb")==true
+                local message=inArena and (web and "Web zone" or "Clear track") or "Outside test arena"
+                labState.Text=remaining>0 and (message.." / Eating") or message
+                eat.Text=remaining>0 and string.format("Eating %.1fs",remaining) or "Eat (test)"
+                for _,r in ipairs(rows) do
+                    local on=player:GetAttribute("Lab"..r.name)==true
+                    r.toggle.Text=r.name..(on and " ON" or " OFF")
+                    r.toggle.BackgroundColor3=on and palette.accentDark or palette.surface
+                    r.toggle.TextColor3=on and palette.accent or palette.text
+                    r.value.Text=string.format("%.1f BPS",player:GetAttribute("Lab"..r.attr) or 0)
+                end
+            end
+            local labConnection=RunService.RenderStepped:Connect(function(dt)
+                local ok,err=pcall(refreshLab,dt)
+                if not ok then
+                    labState.Text="Lab status unavailable"
+                    if not failed then warn("[LUCID Movement Lab]",err);failed=true end
+                else
+                    failed=false
+                end
+            end)
+            gui.Destroying:Connect(function() labConnection:Disconnect() end)
+            print("[LUCID 8.3] Studio Movement Lab initialized")
+            return
+        end
+    end
+end
 
 -- Seasonal weather: local sky/air/light composition and layered particles.
 -- The original Lighting and existing Atmosphere/Clouds are restored verbatim.
@@ -2098,5 +2210,5 @@ gui.Destroying:Connect(function()
     RunService:UnbindFromRenderStep(STEP)
 end)
 
-scopeLabel.Text="READY  8.2"
-print("[LUCID 8.2] Core and visuals initialized")
+scopeLabel.Text="READY  8.3"
+print("[LUCID 8.3] Core and visuals initialized")
