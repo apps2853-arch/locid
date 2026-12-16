@@ -1,6 +1,6 @@
 -- Standalone practice-dummy trigger. Run after the client has initialized.
 -- Practice-only aim and trigger for dummy entities; never selects player entities.
--- v8.6: mobile chest equipment swap, visible dummy ESP and nametags; simplified visuals.
+-- v8.7: isolated dummy build drills, existing mobile swap and confirmed placement visuals.
 local RS = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -139,7 +139,7 @@ vmMark.Parent = vmTab
 
 local combatPage = make("ScrollingFrame", frame, {
     BackgroundTransparency = 1, BorderSizePixel=0, Position = UDim2.fromOffset(93,41),
-    Size = UDim2.fromOffset(261,220), CanvasSize = UDim2.fromOffset(0,318),
+    Size = UDim2.fromOffset(261,220), CanvasSize = UDim2.fromOffset(0,496),
     ScrollBarThickness=2, ScrollBarImageColor3=palette.muted, ScrollingDirection=Enum.ScrollingDirection.Y,
 })
 local visualPage = make("ScrollingFrame", frame, {
@@ -221,6 +221,29 @@ utility.elytraHint.TextXAlignment=Enum.TextXAlignment.Center
 utility.elytraHint.TextStrokeTransparency=0.3
 utility.elytraHint.ZIndex=4
 utility.elytraHint.Visible=false
+-- One mode at a time; each activation runs one isolated practice sequence.
+utility.buildRows={}
+for i,entry in ipairs({{"web","Auto Web"},{"crystal","Crystal Drill"},{"anchor","Anchor Drill"}}) do
+    local row,info,paint=createSwitch(combatPage,entry[2],"Disabled",314+(i-1)*44,42)
+    utility.buildRows[entry[1]]={button=row,status=info,paint=paint}
+end
+utility.anchorCharges=1
+utility.chargeChoice=plainButton(combatPage,"Anchor charges: 1",UDim2.fromOffset(0,449),UDim2.new(1,-5,0,32))
+utility.chargeChoice.Activated:Connect(function()
+    utility.anchorCharges=3-utility.anchorCharges
+    utility.chargeChoice.Text="Anchor charges: "..utility.anchorCharges
+end)
+utility.buildEnabled=false
+utility.buildButton=plainButton(root,"DRILL",UDim2.fromScale(0.79,0.55),UDim2.fromOffset(62,46))
+utility.buildButton.AnchorPoint=Vector2.new(0.5,0.5)
+utility.buildButton.Visible=false
+utility.buildButton.ZIndex=4
+glass(utility.buildButton,9,0.13)
+utility.buildHint=label(utility.buildButton,"",9,UDim2.new(0.5,-95,1,5),UDim2.fromOffset(190,20),palette.text,Enum.Font.GothamMedium)
+utility.buildHint.TextXAlignment=Enum.TextXAlignment.Center
+utility.buildHint.TextStrokeTransparency=0.3
+utility.buildHint.ZIndex=4
+utility.buildHint.Visible=false
 
 local settings = {
     weather = "Off", shader = "Off", sky = "Default", swing = "Classic",
@@ -494,6 +517,7 @@ local function setMenu(value)
     frame.Visible = value
     utility.mobileSpear.Visible = utility.spearEnabled and not value
     utility.mobileElytra.Visible=utility.elytraEnabled and UserInputService.TouchEnabled and not value
+    utility.buildButton.Visible=utility.buildEnabled and not value
     targetHud.Visible = false
     launchIcon.Text = value and "x" or "L"
     if blur then
@@ -924,6 +948,9 @@ for key,spec in pairs({
     Cooldowns={M.ControllerFolder,"ItemCooldowns"}, Effects={M.ControllerFolder,"ActiveEffects"},
     Potions={M.SharedFolder,"PotionEffects"}, InventoryRules={M.SharedFolder,"InventoryRules"},
     PvpArea={M.SharedFolder,"PvpArea"}, ArmorSlots={M.SharedFolder,"ArmorSlots"},
+    Placement={M.SharedFolder,"BlockPlacement"}, Build={M.ControllerFolder,"BuildController"},
+    CrystalRules={M.SharedFolder,"CrystalRules"}, CrystalRenderer={M.ControllerFolder,"CrystalRenderer"},
+    Anchors={M.SharedFolder,"RespawnAnchors"}, RayMath={M.SharedFolder,"RayMath"},
 }) do
     task.spawn(function()
         local ok,result=pcall(function()
@@ -1432,6 +1459,331 @@ do
             warn("[LUCID Spear]",err)
         end
     end)
+    -- Isolated, one-button practice drill: no direct remotes and no repeated aura.
+    -- Every action uses the regular input handlers and waits for replicated state.
+    local function initPracticeBuild()
+        local modes={"web","crystal","anchor"}
+        local mode=nil
+        local transaction=nil
+        local hintUntil=0
+        local stepName="LucidIsolatedBuildDrill"
+        local up=Vector3.new(0,1,0)
+        local sides={up,Vector3.new(1,0,0),Vector3.new(-1,0,0),Vector3.new(0,0,1),Vector3.new(0,0,-1),-up}
+        local deps={"Items","ItemUse","PvpArea","Placement","Build","CrystalRules","CrystalRenderer","Anchors","RayMath"}
+        local function message(s)
+            if mode then utility.buildRows[mode].status.Text=s end
+            utility.buildHint.Text=s
+            utility.buildHint.Visible=true
+            hintUntil=time()+3
+        end
+        local function activeDummy(e)
+            return e and not e.player and M.Entities.isDummy(e) and typeof(e.position)=="Vector3"
+                and type(e.health)=="number" and e.health>0 and not e.isHidden and not e.isInvisible and not e.isVanished
+        end
+        local function guard(t,finalWait)
+            -- A dummy alone in a shared server is not proof of isolation.
+            local humans=Players:GetPlayers()
+            if #humans~=1 or humans[1]~=Players.LocalPlayer then return "Solo practice only" end
+            if menuOpen or M.Inventory.isOpen() then return "Close menu / inventory" end
+            if not M.Physics.isWorldLoaded() or M.Camera.isViewDetached() or M.Entities.isLocalSpectating()
+                or M.Entities.isLocalVanished() then return "World / camera unavailable" end
+            if UserInputService:GetFocusedTextBox() or M.Keybind.isInputBlocked()
+                or M.Keybind.isActionBlocked("useItem") or M.Keybind.isActionBlocked("attack") then return "Input blocked" end
+            if M.MouseLock.isFree() and not UserInputService.TouchEnabled then return "Close game menu" end
+            if not M.Config.building.canPlaceBlocks or not M.PvpArea.canUseWeaponsAt(M.Movement.getPosition()) then return "Building / combat disabled" end
+            if M.Powertool.isHoldingPowertool() or M.Movement.isUsingItem() then return "Hands busy" end
+            if not (t and t.held) and (M.Keybind.isActionDown("useItem") or M.Keybind.isActionDown("attack")) then return "Release use / attack" end
+            local localId=M.Entities.getLocalEntityId()
+            for _,e in M.Entities.getEntityViewList_5() do
+                if e.id~=localId and e.player~=Players.LocalPlayer
+                    and (e.player or (not M.Entities.isDummy(e) and M.Combat.canFight_5(e))) then return "Other entity present" end
+            end
+            if t and not finalWait then
+                local e=M.Entities.getEntityView(t.dummyId)
+                if not activeDummy(e) or (e.position-t.dummyPosition).Magnitude>0.75 then return "Dummy moved / unavailable" end
+            end
+            return nil
+        end
+        local function selectedId()
+            local s=M.Inventory.getSelectedStack()
+            return s and s.itemId or nil
+        end
+        local function offhandId()
+            local s=M.Inventory.getHandStack_5("offhand")
+            return s and s.itemId or nil
+        end
+        local function release(t)
+            if t and t.held then
+                t.held=false
+                M.Keybind.setActionHeld("useItem",false)
+            end
+        end
+        local function finish(s)
+            local t=transaction
+            transaction=nil
+            if t then
+                pcall(release,t)
+                utility.busy=false
+                pcall(function()
+                    if not M.Inventory.isOpen() and M.Inventory.getSelectedSlot_5()==t.slot then
+                        M.Inventory.selectSlot_5(t.original)
+                    end
+                    -- Do not overwrite a view that the operator moved during the drill.
+                    if t.direction and not M.Camera.isViewDetached() and M.Movement.getLookVector():Dot(t.direction)>0.995 then
+                        t.setter(t.yaw,t.pitch)
+                    end
+                end)
+            end
+            utility.buildButton.Text="DRILL"
+            utility.buildButton.BackgroundColor3=palette.glass
+            message(s)
+        end
+        local function hotbar(slots,id,count)
+            for i=1,9 do
+                local s=slots[i]
+                if s and s.itemId==id and s.count>=count then return i end
+            end
+        end
+        local function neutralSlot(slots)
+            for i=1,9 do if not slots[i] then return i end end
+            for i=1,9 do
+                local s=slots[i];local info=s and M.Items[s.itemId]
+                if info and (info.kind=="sword" or info.kind=="axe" or info.kind=="mace" or info.kind=="plain")
+                    and not M.ItemUse.hasUse(info) then return i end
+            end
+        end
+        local function select(t,slot,id)
+            t.slot,t.itemId=slot,id
+            if M.Inventory.getSelectedSlot_5()~=slot then M.Inventory.selectSlot_5(slot) end
+        end
+        local function realBlock(cell,id)
+            local model=M.Placement.getPlacedBlockAt(cell)
+            if model and model.Parent and model.Parent.Name==M.Config.building.blocksFolderName
+                and M.Placement.getBlockItemId(model)==id then return model end
+        end
+        local function directionTo(point,reach)
+            local d=point-M.Movement.getEyePosition_5()
+            if d.Magnitude>0.001 and d.Magnitude<=reach then return d.Unit end
+        end
+        local function placementDirection(cell,id)
+            local p=M.Placement
+            if not p.isCellInBuildArea(cell) or not p.isCellEmpty(cell) or not p.isCellSupported(cell) then return nil end
+            local eye=M.Movement.getEyePosition_5()
+            local reach=M.Config.building.reach
+            local center=p.getCellCorner(cell)+Vector3.new(0.5,0.5,0.5)
+            for _,normal in ipairs(sides) do
+                local dir=directionTo(center-normal*0.52,reach)
+                if dir then
+                    local hit=p.raycastTarget(eye,dir,reach)
+                    if hit and p.getWorldFolder(hit.part) and p.getTargetCell(hit,id,false)==cell then return dir end
+                end
+            end
+        end
+        local function aim(t,dir)
+            t.direction=dir
+            t.setter(math.atan2(-dir.X,-dir.Z),math.atan2(dir.Y,Vector3.new(dir.X,0,dir.Z).Magnitude))
+        end
+        local function nativeHit()
+            return M.Build.getTargetedBlock()
+        end
+        local function onBlock(cell,id)
+            local hit=nativeHit()
+            if not hit then return false end
+            local model=M.Placement.getBlockInstance(hit.part)
+            return M.Placement.getBlockCell(model)==cell and M.Placement.getBlockItemId(model)==id
+        end
+        local function prepare(t,stage,slot,id,dir)
+            if not dir then finish("No legal aim");return false end
+            select(t,slot,id)
+            aim(t,dir)
+            t.stage=stage;t.earliest=time()+0.12;t.deadline=time()+1.5
+            return true
+        end
+        local function aimMatches(t)
+            return M.Movement.getLookVector():Dot(t.direction)>0.998
+        end
+        local function findCrystal(t)
+            local pos=M.CrystalRules.getCrystalPosition(t.cell+up)
+            for _,c in M.CrystalRenderer.getCrystalList() do
+                if not t.oldCrystals[c.id] and (c.position-pos).Magnitude<0.05 then return c end
+            end
+        end
+        local function crystalHit(t)
+            local eye=M.Movement.getEyePosition_5()
+            local dir=M.Movement.getLookVector()
+            local reach=M.Combat.getReach()
+            if M.Combat.getTargetedEntity_5() then return false end
+            local nearest,dist
+            for _,c in M.CrystalRenderer.getCrystalList() do
+                local d=M.RayMath.getRayBoxDistance(eye,dir,c.boxMin,c.boxMax,reach)
+                if d and (not dist or d<dist) then nearest,dist=c.id,d end
+            end
+            if nearest~=t.crystalId or not dist then return false end
+            local blockDistance=M.Physics.getBlockHitDistance(eye,dir,dist)
+            return blockDistance==nil or blockDistance>=dist
+        end
+        local function mark(cell)
+            if utility.flashPracticeCell then utility.flashPracticeCell(cell) end
+        end
+        local function start()
+            if not mode or menuOpen then return end
+            if transaction then finish("Cancelled");return end
+            if utility.busy then message("Busy");return end
+            local err=utilityDependency(deps)
+            if err then message(err);return end
+            local bad=guard()
+            if bad then message(bad);return end
+            if M.Movement.getPose()=="crouching" then message("Stand up");return end
+            local dummy=M.Combat.getTargetedEntity_5(math.min(3,M.Combat.getReach()))
+            if not activeDummy(dummy) or not M.Combat.canFight_5(dummy) then message("Aim at nearby dummy");return end
+            local other=offhandId()
+            if other and (not M.Items[other] or M.ItemUse.hasUse(M.Items[other])) then message("Free usable offhand");return end
+            local slots=readSlots()
+            local setter=resolveLookSetter()
+            if not slots or not setter then message("Inventory / camera unavailable");return end
+            local id=mode=="web" and "cobweb" or mode=="crystal" and "obsidian" or M.Anchors.BLOCK_NAME
+            local slot=hotbar(slots,id,1)
+            local nextId=mode=="crystal" and "end_crystal" or M.Anchors.FUEL_ITEM_ID
+            local nextSlot=mode~="web" and hotbar(slots,nextId,mode=="anchor" and utility.anchorCharges or 1)
+            local neutral=mode~="web" and neutralSlot(slots)
+            if not slot or (mode~="web" and (not nextSlot or not neutral)) then message("Need "..id.." / supplies in hotbar");return end
+            local feet=M.Placement.getCellAt(dummy.position+Vector3.new(0,0.1,0))
+            local cell,dir=nil,nil
+            if mode=="web" then
+                cell=feet;dir=placementDirection(cell,id)
+            else
+                for i=2,5 do
+                    local test=feet+sides[i]
+                    local d=placementDirection(test,id)
+                    if d and (mode~="crystal" or M.CrystalRules.isCellAir(test+up)) then cell,dir=test,d;break end
+                end
+            end
+            if not dir then message("No reachable placement face");return end
+            local t={dummyId=dummy.id,dummyPosition=dummy.position,mode=mode,cell=cell,baseId=id,
+                slot=slot,itemId=id,nextSlot=nextSlot,nextId=nextId,neutral=neutral,
+                neutralId=neutral and slots[neutral] and slots[neutral].itemId,
+                original=M.Inventory.getSelectedSlot_5(),setter=setter,yaw=M.Camera.getYaw(),pitch=M.Camera.getPitch(),
+                desiredCharge=utility.anchorCharges,oldCrystals={},offhand=other}
+            if mode=="crystal" then
+                local pos=M.CrystalRules.getCrystalPosition(cell+up)
+                for _,c in M.CrystalRenderer.getCrystalList() do
+                    if (c.position-pos).Magnitude<2 then message("Existing crystal nearby");return end
+                    t.oldCrystals[c.id]=true
+                end
+            end
+            transaction=t;utility.busy=true
+            utility.buildButton.Text="STOP";utility.buildButton.BackgroundColor3=palette.accentDark
+            prepare(t,"place",slot,id,dir)
+            message("Placing "..id)
+        end
+        local function tick()
+            local t=transaction
+            if not t then return end
+            release(t) -- exactly one native render interval of held use
+            local finalWait=t.stage=="waitBlast" or t.stage=="waitBreak"
+            local bad=guard(t,finalWait)
+            if bad then finish(bad);return end
+            if M.Inventory.getSelectedSlot_5()~=t.slot then finish("Slot changed");return end
+            if offhandId()~=t.offhand then finish("Offhand changed");return end
+            if time()>t.deadline then finish("Not confirmed: "..t.stage);return end
+            local stage=t.stage
+            if stage=="waitBase" then
+                if not realBlock(t.cell,t.baseId) then return end
+                if t.mode=="web" then finish("Web confirmed");return end
+                local point=M.Placement.getCellCorner(t.cell)+Vector3.new(0.5,0.98,0.5)
+                local dir=directionTo(point,M.Config.building.reach)
+                if not prepare(t,t.mode=="crystal" and "crystal" or "charge",t.nextSlot,t.nextId,dir) then return end
+                message(t.mode=="crystal" and "Placing crystal" or "Charging anchor")
+                return
+            elseif stage=="waitCrystal" then
+                local c=findCrystal(t)
+                if not c then return end
+                t.crystalId=c.id;mark(t.cell+up)
+                local dir=directionTo(c.position+Vector3.new(0,1,0),M.Combat.getReach())
+                if prepare(t,"hitCrystal",t.neutral,t.neutralId,dir) then message("Crystal confirmed") end
+                return
+            elseif stage=="waitCharge" then
+                local model=realBlock(t.cell,t.baseId)
+                if not model then finish("Anchor disappeared");return end
+                local charge=M.Anchors.getCharge(M.Placement.getBlockState(model).propertyLookup)
+                if charge~=t.previousCharge+1 then return end
+                mark(t.cell)
+                local dir=directionTo(M.Placement.getCellCorner(t.cell)+Vector3.new(0.5,0.98,0.5),M.Config.building.reach)
+                if charge>=t.desiredCharge then
+                    if prepare(t,"blast",t.neutral,t.neutralId,dir) then message("Charge confirmed") end
+                else
+                    if prepare(t,"charge",t.nextSlot,t.nextId,dir) then message("Second charge") end
+                end
+                return
+            elseif stage=="waitBlast" then
+                if not realBlock(t.cell,t.baseId) then finish("Anchor removed / confirmed") end
+                return
+            elseif stage=="waitBreak" then
+                for _,c in M.CrystalRenderer.getCrystalList() do if c.id==t.crystalId then return end end
+                finish("Crystal removed / confirmed");return
+            end
+            if time()<t.earliest then return end
+            if selectedId()~=t.itemId or not aimMatches(t) then return end
+            if M.Movement.getPose()=="crouching" or M.Combat.hasPendingSwing() then return end
+            if stage=="place" then
+                local hit=nativeHit()
+                if not hit or not M.Placement.isCellEmpty(t.cell) or not M.Placement.isCellInBuildArea(t.cell)
+                    or M.Placement.getTargetCell(hit,t.baseId,false)~=t.cell or M.ItemUse.doesBlockTakeUse("main") then return end
+                t.stage="waitBase";t.deadline=time()+2
+                t.held=true;M.Keybind.setActionHeld("useItem",true)
+            elseif stage=="crystal" then
+                if not realBlock(t.cell,t.baseId) or not onBlock(t.cell,t.baseId)
+                    or not M.CrystalRules.isCellAir(t.cell+up) then return end
+                local cell=M.CrystalRules.getClickedBaseCell(M.Movement.getEyePosition_5(),M.Movement.getLookVector(),M.Config.building.reach)
+                if cell~=t.cell then return end
+                t.stage="waitCrystal";t.deadline=time()+2
+                M.Keybind.pressAction_5("useItem")
+            elseif stage=="charge" or stage=="blast" then
+                local model=realBlock(t.cell,t.baseId)
+                if not model or not onBlock(t.cell,t.baseId) then return end
+                local charge=M.Anchors.getCharge(M.Placement.getBlockState(model).propertyLookup)
+                local expected=stage=="charge" and "charge" or "explode"
+                if (stage=="charge" and charge>=t.desiredCharge) or (stage=="blast" and charge~=t.desiredCharge)
+                    or M.Anchors.getUse(charge,"main",t.itemId,offhandId())~=expected then finish("Anchor state changed");return end
+                t.previousCharge=charge;t.stage=stage=="charge" and "waitCharge" or "waitBlast";t.deadline=time()+2
+                M.Keybind.pressAction_5("useItem")
+            elseif stage=="hitCrystal" then
+                if not crystalHit(t) or not M.Strength.canAttackWithItem(M.Inventory.getSelectedItemInfo(),0) then return end
+                t.stage="waitBreak";t.deadline=time()+2
+                M.Keybind.pressAction_5("attack")
+            end
+        end
+        for _,name in ipairs(modes) do
+            local row=utility.buildRows[name]
+            row.button.Activated:Connect(function()
+                if transaction then finish("Cancelled") end
+                if mode==name then mode=nil else mode=name end
+                utility.buildEnabled=mode~=nil
+                for _,key in ipairs(modes) do
+                    local r=utility.buildRows[key];r.paint(key==mode,false)
+                    r.status.Text=key==mode and "Aim at dummy / tap DRILL" or "Disabled"
+                end
+                utility.buildButton.Visible=utility.buildEnabled and not menuOpen
+                utility.buildHint.Visible=false
+            end)
+        end
+        utility.buildButton.Activated:Connect(function()
+            local ok,err=pcall(start)
+            if not ok then finish("Error / see console");warn("[LUCID Drill]",err) end
+        end)
+        RunService:BindToRenderStep(stepName,Enum.RenderPriority.Camera.Value+3,function()
+            if time()>=hintUntil then utility.buildHint.Visible=false end
+            if transaction then
+                local ok,err=pcall(tick)
+                if not ok then finish("Error / see console");warn("[LUCID Drill]",err) end
+            end
+        end)
+        gui.Destroying:Connect(function()
+            RunService:UnbindFromRenderStep(stepName)
+            if transaction then pcall(finish,"Disabled") end
+        end)
+    end
+    initPracticeBuild()
     -- User-initiated chest equipment swap. Use the native inventory window's
     -- hotbar swap behavior; do not construct remote packets or bypass rules.
     local function initElytra()
@@ -2495,6 +2847,9 @@ do
                 Size=Vector3.new(block,block,block)*1.045,Transparency=0.48,AlwaysOnTop=true,ZIndex=1})
             effects[#effects+1]={anchor=anchor,box=box,started=time(),center=center}
         end
+        utility.flashPracticeCell=function(cell)
+            if settings.placeEffect then flash(cell) end
+        end
         local function readModel(model)
             if not model:IsA("Model") then return end
             local cell=model:GetAttribute("cell")
@@ -2573,6 +2928,7 @@ do
             end
         end)
         gui.Destroying:Connect(function()
+            utility.flashPracticeCell=nil
             conn:Disconnect();added:Disconnect();removed:Disconnect()
             for world in pairs(worlds) do detachWorld(world) end
             folder:Destroy()
@@ -2670,5 +3026,5 @@ do
     if not ok then warn("[LUCID Jump Particles startup]",err) end
 end
 
-scopeLabel.Text="READY  8.6"
-print("[LUCID 8.6] Core and visuals initialized")
+scopeLabel.Text="READY  8.7"
+print("[LUCID 8.7] Core and visuals initialized")
