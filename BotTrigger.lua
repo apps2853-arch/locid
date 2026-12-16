@@ -1,6 +1,6 @@
 -- Standalone practice-dummy trigger. Run after the client has initialized.
 -- Practice-only aim and trigger for dummy entities; never selects player entities.
--- v8.4: practice spear diagnostics, world particles, and dummy position-history visualization.
+-- v8.5: independent ambient world particles; hit and jump effects preserved.
 local RS = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -144,7 +144,7 @@ local combatPage = make("ScrollingFrame", frame, {
 })
 local visualPage = make("ScrollingFrame", frame, {
     BackgroundTransparency=1,BorderSizePixel=0,Position=UDim2.fromOffset(93,41),Size=UDim2.fromOffset(261,220),Visible=false,
-    CanvasSize=UDim2.fromOffset(0,342),ScrollBarThickness=2,ScrollBarImageColor3=palette.muted,
+    CanvasSize=UDim2.fromOffset(0,416),ScrollBarThickness=2,ScrollBarImageColor3=palette.muted,
     ScrollingDirection=Enum.ScrollingDirection.Y,
 })
 
@@ -252,7 +252,7 @@ end
 
 local settings = {
     weather = "Off", shader = "Off", sky = "Default", swing = "Classic",
-    esp = false, hitParticles=false, jumpParticles=false, positionHistory=false, hand = "Main",
+    esp = false, worldParticles=true, worldParticleDensity="Normal", hitParticles=false, jumpParticles=false, positionHistory=false, hand = "Main",
     Main = {x=0,y=0,z=0,size=1,pitch=0,yaw=0,roll=0},
     Offhand = {x=0,y=0,z=0,size=1,pitch=0,yaw=0,roll=0},
 }
@@ -287,12 +287,23 @@ local function worldChanged(key)
     settings[key]=key=="sky" and "Default" or "Off"
     return false
 end
-cycleRow(visualPage, "Atmosphere", "weather", {"Off","Winter","Spring","Heavy Rain"}, 0, 27, worldChanged)
-cycleRow(visualPage, "Shaders", "shader", {"Off","Cinematic","Vibrant","Soft","Night"}, 30, 27, worldChanged)
-cycleRow(visualPage, "Sky", "sky", {"Default","Day","Sunset","Night"}, 60, 27, worldChanged)
-local espButton, _, paintESP = createSwitch(visualPage, "Scan ring", "", 90, 27)
-local wmButton, _, paintWatermark = createSwitch(visualPage, "Watermark", "", 120, 27)
-local hudButton, _, paintHud = createSwitch(visualPage, "Target HUD", "", 150, 27)
+do
+    local row,info,paint=createSwitch(visualPage,"World Particles","Floating particles / theme color",0,38)
+    utility.worldParticleInfo,utility.paintWorldParticles=info,paint
+    paint(settings.worldParticles,false)
+    row.Activated:Connect(function()
+        settings.worldParticles=not settings.worldParticles
+        paint(settings.worldParticles,false)
+        info.Text=settings.worldParticles and "Floating particles / theme color" or "Disabled"
+    end)
+end
+cycleRow(visualPage,"Particle density","worldParticleDensity",{"Light","Normal","Dense"},41,27)
+cycleRow(visualPage, "Atmosphere", "weather", {"Off","Winter","Spring","Heavy Rain"}, 74, 27, worldChanged)
+cycleRow(visualPage, "Shaders", "shader", {"Off","Cinematic","Vibrant","Soft","Night"}, 104, 27, worldChanged)
+cycleRow(visualPage, "Sky", "sky", {"Default","Day","Sunset","Night"}, 134, 27, worldChanged)
+local espButton, _, paintESP = createSwitch(visualPage, "Scan ring", "", 164, 27)
+local wmButton, _, paintWatermark = createSwitch(visualPage, "Watermark", "", 194, 27)
+local hudButton, _, paintHud = createSwitch(visualPage, "Target HUD", "", 224, 27)
 do
     local function addVisualSwitch(name,key,detail,y,height)
         local row,_,paint=createSwitch(visualPage,name,detail,y,height)
@@ -301,11 +312,11 @@ do
             paint(settings[key],false)
         end)
     end
-    addVisualSwitch("Hit particles","hitParticles","World space / dummy hit",181,38)
-    addVisualSwitch("Jump particles","jumpParticles","World space",222,38)
-    addVisualSwitch("Backtrack visual","positionHistory","Position history / up to 9 blocks",263,38)
+    addVisualSwitch("Hit particles","hitParticles","World space / dummy hit",255,38)
+    addVisualSwitch("Jump particles","jumpParticles","World space",296,38)
+    addVisualSwitch("Position History","positionHistory","Visual only / up to 9 blocks",337,38)
 end
-local visualStatus=label(visualPage,"Initializing visuals...",10,UDim2.fromOffset(2,306),UDim2.new(1,-5,0,31),palette.muted)
+local visualStatus=label(visualPage,"Initializing visuals...",10,UDim2.fromOffset(2,380),UDim2.new(1,-5,0,31),palette.muted)
 visualStatus.TextWrapped=true
 espButton.Activated:Connect(function()
     settings.esp = not settings.esp
@@ -2143,6 +2154,127 @@ gui.Destroying:Connect(function()
     RunService:UnbindFromRenderStep(STEP)
 end)
 
+-- Independent ambient world effect. World-space motes drift even while idle;
+-- neither weather, swings, jumps nor any combat or movement hooks are needed.
+do
+    local function initAmbientParticles()
+        local rng=Random.new()
+        local density={Light=34,Normal=64,Dense=96}
+        local folder
+        local particles,parts,frames={},{},{}
+        local elapsed=0
+        local lastOrigin
+        local block=M.Config.studsPerBlock
+        if type(block)~="number" or block<=0 then block=3 end
+
+        local function clear()
+            if folder then folder:Destroy();folder=nil end
+            table.clear(particles);table.clear(parts);table.clear(frames)
+            lastOrigin=nil;elapsed=0
+        end
+
+        local function seed(p,camera,initial)
+            local cf=camera.CFrame
+            local angle=rng:NextNumber(-math.pi,math.pi)
+            local look=cf.LookVector
+            local flat=Vector3.new(look.X,0,look.Z)
+            -- Half of new motes are seeded in front of the current view.
+            -- After spawning, every mote stays in world space.
+            if p.front and flat.Magnitude>0.001 then
+                angle=math.atan2(flat.Z,flat.X)+rng:NextNumber(-1.28,1.28)
+            end
+            local r=p.near and rng:NextNumber(2.1,6.6) or rng:NextNumber(6.7,13.2)
+            p.position=cf.Position+Vector3.new(math.cos(angle)*r,
+                rng:NextNumber(-1.6,p.near and 2.8 or 5.2),math.sin(angle)*r)*block
+            p.velocity=Vector3.new(rng:NextNumber(-0.25,0.25),rng:NextNumber(0.10,0.42),
+                rng:NextNumber(-0.25,0.25))*block
+            p.life=rng:NextNumber(5.5,10)
+            p.age=initial and rng:NextNumber(0.4,p.life-1) or 0
+            p.phase=rng:NextNumber(0,2*math.pi)
+            p.part.CFrame=CFrame.new(p.position)
+            p.part.Transparency=initial and 0.18 or 1
+        end
+
+        local function ensure(count,camera)
+            if not folder then folder=make("Folder",workspace,{Name="LucidAmbientMotes"}) end
+            while #particles>count do
+                local p=table.remove(particles)
+                p.part:Destroy();table.remove(parts);table.remove(frames)
+            end
+            for i=#particles+1,count do
+                local near=i%3~=0
+                local size=block*rng:NextNumber(0.038,0.078)*(near and 1 or 1.22)
+                local part=make("Part",nil,{
+                    Name="AmbientMote",Anchored=true,CanCollide=false,CanQuery=false,CanTouch=false,
+                    CastShadow=false,Material=Enum.Material.Neon,Shape=i%4==0 and Enum.PartType.Block or Enum.PartType.Ball,
+                    Size=Vector3.new(size,size,size),Color=i%5==0 and palette.text or palette.accent,
+                    Transparency=1,
+                })
+                local p={part=part,near=near,front=i%2==0}
+                seed(p,camera,true)
+                part.Parent=folder
+                particles[i],parts[i],frames[i]=p,part,part.CFrame
+            end
+        end
+
+        local function tick(dt)
+            local camera=workspace.CurrentCamera
+            if not settings.worldParticles or not camera then
+                if folder then clear() end
+                return
+            end
+            elapsed=elapsed+dt
+            if elapsed<1/30 then return end
+            local step=math.min(elapsed,0.12)
+            elapsed=0
+            local origin=camera.CFrame.Position
+            if lastOrigin and (origin-lastOrigin).Magnitude>block*16 then
+                clear() -- no stale particles when teleporting or switching worlds
+            end
+            lastOrigin=origin
+            local count=density[settings.worldParticleDensity] or density.Normal
+            ensure(count,camera)
+            for i,p in ipairs(particles) do
+                p.age=p.age+step
+                local offset=p.position-origin
+                if p.age>=p.life or offset.Magnitude>block*15 then
+                    seed(p,camera,false)
+                else
+                    local t=p.age
+                    local drift=Vector3.new(math.sin(t*0.9+p.phase),0.18*math.sin(t*1.6+p.phase),
+                        math.cos(t*0.7+p.phase))*block*0.18
+                    p.position=p.position+(p.velocity+drift)*step
+                end
+                local fade=math.min(1,p.age/0.55,(p.life-p.age)/0.9)
+                local twinkle=0.76+0.24*math.sin(p.age*2.7+p.phase)
+                p.part.Transparency=1-math.clamp(fade*twinkle,0,1)*0.90
+                frames[i]=CFrame.new(p.position)*CFrame.Angles(p.age*0.35,p.phase+p.age*0.6,p.phase)
+            end
+            workspace:BulkMoveTo(parts,frames,Enum.BulkMoveMode.FireCFrameChanged)
+            utility.worldParticleInfo.Text=string.format("%d particles / theme color",count)
+        end
+
+        local conn=RunService.RenderStepped:Connect(function(dt)
+            local ok,err=pcall(tick,dt)
+            if not ok then
+                clear()
+                settings.worldParticles=false
+                utility.paintWorldParticles(false,true)
+                utility.worldParticleInfo.Text="Error / see console"
+                warn("[LUCID Ambient Particles]",err)
+            end
+        end)
+        gui.Destroying:Connect(function() conn:Disconnect();clear() end)
+    end
+    local ok,err=pcall(initAmbientParticles)
+    if not ok then
+        settings.worldParticles=false
+        utility.paintWorldParticles(false,true)
+        utility.worldParticleInfo.Text="Unavailable / see console"
+        warn("[LUCID Ambient Particles startup]",err)
+    end
+end
+
 -- Local-only world particles and a recorded-position visualization. These
 -- never move an entity, edit hitboxes used by combat, or change attack range.
 do
@@ -2376,5 +2508,5 @@ do
     if not ok then warn("[LUCID World Visuals startup]",err) end
 end
 
-scopeLabel.Text="READY  8.4"
-print("[LUCID 8.4] Core and visuals initialized")
+scopeLabel.Text="READY  8.5"
+print("[LUCID 8.5] Core and visuals initialized")
