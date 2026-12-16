@@ -1,6 +1,6 @@
 -- Standalone practice-dummy trigger. Run after the client has initialized.
 -- Practice-only aim and trigger for dummy entities; never selects player entities.
--- v8.3: integrated Movement Lab controls for the isolated Roblox Studio server.
+-- v8.4: practice spear diagnostics, world particles, and dummy position-history visualization.
 local RS = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -142,8 +142,10 @@ local combatPage = make("ScrollingFrame", frame, {
     Size = UDim2.fromOffset(261,220), CanvasSize = UDim2.fromOffset(0,272),
     ScrollBarThickness=2, ScrollBarImageColor3=palette.muted, ScrollingDirection=Enum.ScrollingDirection.Y,
 })
-local visualPage = make("Frame", frame, {
-    BackgroundTransparency = 1, Position = UDim2.fromOffset(93,41), Size = UDim2.fromOffset(261,220), Visible = false,
+local visualPage = make("ScrollingFrame", frame, {
+    BackgroundTransparency=1,BorderSizePixel=0,Position=UDim2.fromOffset(93,41),Size=UDim2.fromOffset(261,220),Visible=false,
+    CanvasSize=UDim2.fromOffset(0,342),ScrollBarThickness=2,ScrollBarImageColor3=palette.muted,
+    ScrollingDirection=Enum.ScrollingDirection.Y,
 })
 
 local vmPage = make("ScrollingFrame", frame, {
@@ -250,7 +252,7 @@ end
 
 local settings = {
     weather = "Off", shader = "Off", sky = "Default", swing = "Classic",
-    esp = false, hand = "Main",
+    esp = false, hitParticles=false, jumpParticles=false, positionHistory=false, hand = "Main",
     Main = {x=0,y=0,z=0,size=1,pitch=0,yaw=0,roll=0},
     Offhand = {x=0,y=0,z=0,size=1,pitch=0,yaw=0,roll=0},
 }
@@ -291,7 +293,19 @@ cycleRow(visualPage, "Sky", "sky", {"Default","Day","Sunset","Night"}, 60, 27, w
 local espButton, _, paintESP = createSwitch(visualPage, "Scan ring", "", 90, 27)
 local wmButton, _, paintWatermark = createSwitch(visualPage, "Watermark", "", 120, 27)
 local hudButton, _, paintHud = createSwitch(visualPage, "Target HUD", "", 150, 27)
-local visualStatus=label(visualPage,"Initializing visuals...",10,UDim2.fromOffset(2,184),UDim2.new(1,-5,0,31),palette.muted)
+do
+    local function addVisualSwitch(name,key,detail,y,height)
+        local row,_,paint=createSwitch(visualPage,name,detail,y,height)
+        row.Activated:Connect(function()
+            settings[key]=not settings[key]
+            paint(settings[key],false)
+        end)
+    end
+    addVisualSwitch("Hit particles","hitParticles","World space / dummy hit",181,38)
+    addVisualSwitch("Jump particles","jumpParticles","World space",222,38)
+    addVisualSwitch("Backtrack visual","positionHistory","Position history / up to 9 blocks",263,38)
+end
+local visualStatus=label(visualPage,"Initializing visuals...",10,UDim2.fromOffset(2,306),UDim2.new(1,-5,0,31),palette.muted)
 visualStatus.TextWrapped=true
 espButton.Activated:Connect(function()
     settings.esp = not settings.esp
@@ -597,118 +611,6 @@ gui.Destroying:Connect(function()
     if blurTween then blurTween:Cancel() end
     if blur then blur:Destroy() end
 end)
-
--- Optional original Studio training backend. Never access or change the
--- third-party movement simulation. In an ordinary game the read-only
--- Movement tab and all other LUCID features continue to load as before.
-do
-    if RunService:IsStudio() then
-        local labFolder=RS:FindFirstChild("LucidMovementLab") or RS:WaitForChild("LucidMovementLab",8)
-        local labControl=labFolder and labFolder:WaitForChild("Control",5)
-        local blockSize=labFolder and labFolder:GetAttribute("StudsPerBlock")
-        if labFolder and labFolder:IsA("Folder") and labControl and labControl:IsA("RemoteEvent")
-            and type(blockSize)=="number" and blockSize>0 and blockSize<100 then
-            local player=Players.LocalPlayer
-            -- Studio's standalone Baseplate has no PvP modules. Route to the
-            -- lab before requiring those modules; do not expose inert tabs.
-            openTab("movement")
-            combatTab.Visible=false
-            visualTab.Visible=false
-            vmTab.Visible=false
-            utility.moveTab.Position=UDim2.fromOffset(8,44)
-            scopeLabel.Text="LAB  8.3"
-            for _,child in ipairs(utility.movePage:GetChildren()) do child:Destroy() end
-
-            local page=utility.movePage
-            local bps=label(page,"-- BPS",24,UDim2.fromOffset(2,0),UDim2.fromOffset(132,31),palette.text,Enum.Font.GothamBold)
-            local target=label(page,"Allowed: --",11,UDim2.new(1,-119,0,0),UDim2.fromOffset(115,29),palette.accent,Enum.Font.GothamMedium)
-            target.TextXAlignment=Enum.TextXAlignment.Right
-            local labState=label(page,"Studio movement practice",10,UDim2.fromOffset(2,31),UDim2.new(1,-4,0,14),palette.muted)
-            local rows={}
-            local function makeLabRow(name,attr,y)
-                local row=make("Frame", page, {
-                    BackgroundColor3=palette.surface,BackgroundTransparency=0.25,BorderSizePixel=0,
-                    Position=UDim2.fromOffset(0,y),Size=UDim2.new(1,-3,0,39),
-                })
-                round(row,6)
-                local toggle=plainButton(row,name.." OFF",UDim2.fromOffset(3,2),UDim2.fromOffset(91,35))
-                toggle.BackgroundTransparency=0.2
-                local minus=plainButton(row,"−",UDim2.fromOffset(98,2),UDim2.fromOffset(39,35))
-                minus.BackgroundTransparency=0.25
-                local value=label(row,"-- BPS",11,UDim2.fromOffset(139,0),UDim2.fromOffset(70,39),palette.text,Enum.Font.GothamMedium)
-                value.TextXAlignment=Enum.TextXAlignment.Center
-                local plus=plainButton(row,"+",UDim2.new(1,-43,0,2),UDim2.fromOffset(39,35))
-                plus.BackgroundTransparency=0.25
-                toggle.Activated:Connect(function()
-                    labControl:FireServer("toggle",name,player:GetAttribute("Lab"..name)~=true)
-                end)
-                local function step(delta)
-                    local current=player:GetAttribute("Lab"..attr)
-                    if type(current)=="number" then labControl:FireServer("bps",attr,current+delta) end
-                end
-                minus.Activated:Connect(function() step(-0.5) end)
-                plus.Activated:Connect(function() step(0.5) end)
-                rows[#rows+1]={name=name,attr=attr,toggle=toggle,value=value}
-            end
-            makeLabRow("NoWeb","WebBPS",49)
-            makeLabRow("NoSlow","EatBPS",93)
-            makeLabRow("Speed","SpeedBPS",137)
-            local eat=plainButton(page,"Eat (test)",UDim2.fromOffset(0,182),UDim2.fromOffset(166,36))
-            eat.BackgroundTransparency=0.2
-            eat.BackgroundColor3=palette.accentDark
-            local reset=plainButton(page,"Reset",UDim2.new(1,-89,0,182),UDim2.fromOffset(86,36))
-            reset.BackgroundTransparency=0.25
-            eat.Activated:Connect(function() labControl:FireServer("eat") end)
-            reset.Activated:Connect(function() labControl:FireServer("reset") end)
-
-            local previousRoot,previousPosition,elapsed=nil,nil,0
-            local failed=false
-            local function refreshLab(dt)
-                elapsed=elapsed+dt
-                if elapsed<0.20 then return end
-                local interval=elapsed
-                elapsed=0
-                local character=player.Character
-                local hrp=character and character:FindFirstChild("HumanoidRootPart")
-                local measured=0
-                if hrp and hrp==previousRoot and previousPosition and interval<1.5 then
-                    local delta=hrp.Position-previousPosition
-                    local sample=math.sqrt(delta.X*delta.X+delta.Z*delta.Z)/math.max(interval,0.001)/blockSize
-                    if sample<50 then measured=sample end
-                end
-                previousRoot=hrp
-                previousPosition=hrp and hrp.Position
-                bps.Text=string.format("%.1f BPS",measured)
-                target.Text=string.format("Allowed: %.1f",player:GetAttribute("LabAllowedBPS") or 0)
-                local remaining=math.max(0,(player:GetAttribute("LabEatUntil") or 0)-workspace:GetServerTimeNow())
-                local inArena=player:GetAttribute("LabInArena")==true
-                local web=player:GetAttribute("LabInWeb")==true
-                local message=inArena and (web and "Web zone" or "Clear track") or "Outside test arena"
-                labState.Text=remaining>0 and (message.." / Eating") or message
-                eat.Text=remaining>0 and string.format("Eating %.1fs",remaining) or "Eat (test)"
-                for _,r in ipairs(rows) do
-                    local on=player:GetAttribute("Lab"..r.name)==true
-                    r.toggle.Text=r.name..(on and " ON" or " OFF")
-                    r.toggle.BackgroundColor3=on and palette.accentDark or palette.surface
-                    r.toggle.TextColor3=on and palette.accent or palette.text
-                    r.value.Text=string.format("%.1f BPS",player:GetAttribute("Lab"..r.attr) or 0)
-                end
-            end
-            local labConnection=RunService.RenderStepped:Connect(function(dt)
-                local ok,err=pcall(refreshLab,dt)
-                if not ok then
-                    labState.Text="Lab status unavailable"
-                    if not failed then warn("[LUCID Movement Lab]",err);failed=true end
-                else
-                    failed=false
-                end
-            end)
-            gui.Destroying:Connect(function() labConnection:Disconnect() end)
-            print("[LUCID 8.3] Studio Movement Lab initialized")
-            return
-        end
-    end
-end
 
 -- Seasonal weather: local sky/air/light composition and layered particles.
 -- The original Lighting and existing Atmosphere/Clouds are restored verbatim.
@@ -1372,15 +1274,41 @@ do
         return available() and not M.Inventory.isOpen() and not M.MouseLock.isFree()
             and not M.Keybind.isInputBlocked()
     end
-    -- Spear uses the normal keybind and its native SpearController override.
-    -- Restrict it to isolated dummy practice; never synthesize jab packets.
-    local function isolatedPractice()
+    -- Spear uses its normal keybind/override. Shared practice servers may
+    -- contain other players far away; do not reject the entire entity list.
+    -- Still require a nearby practice dummy and refuse when another entity
+    -- could be touched by the spear (generous margin, no packet changes).
+    local function spearReadyReason()
+        if menuOpen then return "Close LUCID menu" end
+        if not M.Physics.isWorldLoaded() then return "World loading" end
+        if M.Camera.isViewDetached() or M.Entities.isLocalSpectating() or M.Entities.isLocalVanished() then
+            return "Camera unavailable"
+        end
+        if M.Inventory.isOpen() then return "Close inventory" end
+        if UserInputService:GetFocusedTextBox()~=nil or M.Keybind.isInputBlocked() then return "Input blocked" end
+        if M.MouseLock.isFree() and not UserInputService.TouchEnabled then return "Close game menu" end
+        local localId=M.Entities.getLocalEntityId()
+        local position=M.Movement.getPosition()
         local dummy=false
         for _,e in M.Entities.getEntityViewList_5() do
-            if e.player and e.player~=Players.LocalPlayer then return false end
-            if not e.player and M.Entities.isDummy(e) then dummy=true end
+            if e.id~=localId and e.player~=Players.LocalPlayer then
+                local isDummy=not e.player and M.Entities.isDummy(e)
+                if typeof(e.position)~="Vector3" then
+                    if e.player or (not isDummy and M.Combat.canFight_5(e)) then return "Entity position unavailable" end
+                else
+                    local distance=(e.position-position).Magnitude
+                    if isDummy and type(e.health)=="number" and e.health>0 and not e.isHidden and not e.isVanished
+                        and not e.isInvisible and distance<=12 then
+                        dummy=true
+                    elseif not isDummy and (e.player or M.Combat.canFight_5(e))
+                        and distance<=7+math.max(0,tonumber(e.scale) or 1) then
+                        return "Other entity too close"
+                    end
+                end
+            end
         end
-        return dummy
+        if not dummy then return "No nearby practice dummy" end
+        return nil
     end
     local function spearMessage(message)
         utility.spearStatus.Text=message
@@ -1421,7 +1349,8 @@ do
         if reason then spearMessage(reason);return end
         local attack=nativeSpearAction()
         if not attack then spearMessage("Attack bind unavailable");return end
-        if not ready() or not isolatedPractice() then spearMessage("Solo dummy practice only");return end
+        local practiceReason=spearReadyReason()
+        if practiceReason then spearMessage(practiceReason);return end
         if M.Keybind.isActionBlocked(attack) or M.Keybind.isActionDown(attack)
             or M.Keybind.isActionDown("useItem") or M.Movement.isUsingItem()
             or M.Combat.hasPendingSwing() or M.Powertool.isHoldingPowertool()
@@ -1451,7 +1380,11 @@ do
     local function spearTick()
         local t=spearTransaction
         if not t then return end
-        if not utility.spearEnabled or not ready() or not isolatedPractice() then finishSpear("Cancelled");return end
+        if not utility.spearEnabled then finishSpear("Disabled");return end
+        if t.stage=="charge" then
+            local practiceReason=spearReadyReason()
+            if practiceReason then finishSpear(practiceReason);return end
+        end
         if M.Inventory.getSelectedSlot_5()~=t.slot then
             finishSpear("Slot changed");return
         end
@@ -2210,5 +2143,238 @@ gui.Destroying:Connect(function()
     RunService:UnbindFromRenderStep(STEP)
 end)
 
-scopeLabel.Text="READY  8.3"
-print("[LUCID 8.3] Core and visuals initialized")
+-- Local-only world particles and a recorded-position visualization. These
+-- never move an entity, edit hitboxes used by combat, or change attack range.
+do
+    local function initWorldVisuals()
+    local visualsFolder=make("Folder",workspace,{Name="LucidLocalWorldVisuals"})
+    local particlePool={}
+    local random=Random.new()
+    local MAX_PARTICLES=64
+    local function emitBurst(position,kind)
+        local count=kind=="hit" and 14 or 10
+        local block=M.Config.studsPerBlock
+        for i=1,count do
+            local record
+            for _,p in ipairs(particlePool) do if not p.active then record=p;break end end
+            if not record then
+                if #particlePool>=MAX_PARTICLES then break end
+                local part=make("Part",nil,{
+                    Name="LucidParticle",Anchored=true,CanCollide=false,CanQuery=false,CanTouch=false,
+                    CastShadow=false,Material=Enum.Material.Neon,
+                })
+                record={part=part,active=false}
+                particlePool[#particlePool+1]=record
+            end
+            local angle=random:NextNumber(0,math.pi*2)
+            local outward=random:NextNumber(0.65,kind=="hit" and 2.4 or 1.65)
+            local y=random:NextNumber(0.5,kind=="hit" and 1.6 or 0.95)
+            local tiny=block*random:NextNumber(0.035,0.085)
+            record.age=0;record.duration=random:NextNumber(0.30,0.55);record.size=tiny
+            record.position=position*block+Vector3.new(math.cos(angle)*0.12,0,math.sin(angle)*0.12)*block
+            record.velocity=Vector3.new(math.cos(angle)*outward,y,math.sin(angle)*outward)*block
+            record.spin=random:NextNumber(-8,8)
+            record.active=true
+            record.part.Size=Vector3.new(tiny,tiny,tiny)
+            record.part.CFrame=CFrame.new(record.position)*CFrame.Angles(angle,angle*0.5,angle)
+            record.part.Color=i%4==0 and palette.text or palette.accent
+            record.part.Transparency=0.05
+            record.part.Parent=visualsFolder
+        end
+    end
+    local function updateParticles(dt)
+        local step=math.min(dt,0.10)
+        for _,p in ipairs(particlePool) do
+            if p.active then
+                p.age=p.age+dt
+                if p.age>=p.duration then
+                    p.active=false;p.part.Parent=nil
+                else
+                    local f=p.age/p.duration
+                    local size=p.size*(1-0.60*f)
+                    p.velocity=p.velocity+Vector3.new(0,-M.Config.studsPerBlock*4*step,0)
+                    p.position=p.position+p.velocity*step
+                    p.part.Size=Vector3.new(size,size,size)
+                    p.part.CFrame=CFrame.new(p.position)*CFrame.Angles(p.age*p.spin,p.age*4,p.age*p.spin*0.4)
+                    p.part.Transparency=0.08+f*f*0.9
+                end
+            end
+        end
+    end
+    local function isVisibleDummy(entity)
+        return entity and not entity.player and M.Entities.isDummy(entity)
+            and typeof(entity.position)=="Vector3" and type(entity.health)=="number"
+            and not entity.isInvisible and not entity.isHidden and not entity.isVanished
+    end
+    local function visualPoint(entity)
+        return entity.position+Vector3.new(0,M.Physics.getPoseHeight(entity.pose)*(entity.scale or 1)*0.55,0)
+    end
+    local function isVisiblePoint(eye,point)
+        local delta=point-eye
+        local distance=delta.Magnitude
+        return distance<0.001 or M.Physics.getBlockHitDistance(eye,delta.Unit,distance)==nil
+    end
+    local function makeGhost(name,color,caption)
+        local part=make("Part",nil,{
+            Name=name,Anchored=true,CanCollide=false,CanQuery=false,CanTouch=false,
+            CastShadow=false,Transparency=1,Size=Vector3.new(1,1,1),
+        })
+        make("SelectionBox",part,{
+            Adornee=part,Color3=color,SurfaceColor3=color,
+            LineThickness=0.028,SurfaceTransparency=0.95,
+        })
+        local tag=make("BillboardGui",part,{
+            Size=UDim2.fromOffset(90,18),StudsOffset=Vector3.new(0,1.5,0),AlwaysOnTop=false,MaxDistance=70,
+        })
+        local l=label(tag,caption,10,UDim2.fromScale(0,0),UDim2.fromScale(1,1),color,Enum.Font.GothamMedium)
+        l.TextXAlignment=Enum.TextXAlignment.Center
+        l.TextStrokeTransparency=0.3
+        return {part=part,tag=tag}
+    end
+    local past=makeGhost("RecordedDummyPosition",palette.accent,"PAST / VISUAL")
+    local live=makeGhost("CurrentDummyPosition",palette.text,"LIVE")
+    local historyId,ghostPosition,ghostPose,ghostScale=nil,nil,nil,nil
+    local approachAnchor,following=nil,false
+    local samples={}
+    local lastSample=-math.huge
+    local function clearHistory()
+        historyId=nil;ghostPosition=nil;ghostPose=nil;ghostScale=nil
+        approachAnchor=nil;following=false
+        table.clear(samples)
+        lastSample=-math.huge
+        past.part.Parent=nil;live.part.Parent=nil
+    end
+    local function placeGhost(box,position,pose,scale)
+        local b=M.Config.studsPerBlock
+        local width=M.Physics.PLAYER_WIDTH*(scale or 1)*b
+        local height=M.Physics.getPoseHeight(pose)*(scale or 1)*b
+        box.part.Size=Vector3.new(width,height,width)
+        box.part.CFrame=CFrame.new(position*b+Vector3.new(0,height/2,0))
+        box.tag.StudsOffset=Vector3.new(0,height/2+0.12,0)
+        box.part.Parent=visualsFolder
+    end
+    local function updateHistory(dt,now)
+        if not settings.positionHistory or menuOpen then clearHistory();return end
+        local own=M.Movement.getPosition()
+        local eye=M.Movement.getEyePosition_5()
+        local entity=historyId and M.Entities.getEntityView(historyId)
+        if not isVisibleDummy(entity) or entity.health<=0 or (entity.position-own).Magnitude>9
+            or not isVisiblePoint(eye,visualPoint(entity)) then
+            clearHistory()
+            entity=M.Combat.getTargetedEntity_5(3)
+            if not isVisibleDummy(entity) or entity.health<=0 or (entity.position-own).Magnitude>3.1
+                or not isVisiblePoint(eye,visualPoint(entity)) then return end
+            historyId=entity.id
+            ghostPosition,ghostPose,ghostScale=entity.position,entity.pose,entity.scale or 1
+        end
+        local current=entity.position
+        local distance=(current-own).Magnitude
+        if distance<=2.9 then
+            ghostPosition,ghostPose,ghostScale=current,entity.pose,entity.scale or 1
+            approachAnchor=nil;following=false
+            table.clear(samples)
+            past.part.Parent=nil;live.part.Parent=nil
+            return
+        end
+        if now-lastSample>=0.075 then
+            lastSample=now
+            local last=samples[#samples]
+            if not last or (last.position-current).Magnitude>0.035 then
+                -- Bounded queue of actual past positions, not extrapolated hits.
+                if #samples>=64 then table.remove(samples,1) end
+                samples[#samples+1]={position=current,pose=entity.pose,scale=entity.scale or 1}
+            end
+        end
+        -- Hold the recording while the viewer stands still. Only advance
+        -- along the recorded path when the viewer actually approaches it.
+        if not approachAnchor then approachAnchor=own end
+        local ghostDistance=(ghostPosition-own).Magnitude
+        if not following and ghostDistance<=2.65 and (own-approachAnchor).Magnitude>0.15
+            and ghostDistance<(ghostPosition-approachAnchor).Magnitude-0.10 then
+            following=true
+        elseif following and ghostDistance>2.9 then
+            following=false;approachAnchor=own
+        end
+        if following and samples[1] then
+            local nextPosition=samples[1]
+            local delta=nextPosition.position-ghostPosition
+            local distanceToSample=delta.Magnitude
+            local step=math.min(dt,0.10)*2.8
+            if distanceToSample<=step or distanceToSample<0.01 then
+                ghostPosition=nextPosition.position
+                ghostPose,ghostScale=nextPosition.pose,nextPosition.scale
+                table.remove(samples,1)
+            else
+                ghostPosition=ghostPosition+delta.Unit*step
+            end
+        end
+        if (ghostPosition-own).Magnitude<=9 and (ghostPosition-current).Magnitude>0.08
+            and isVisiblePoint(eye,ghostPosition+Vector3.new(0,M.Physics.getPoseHeight(ghostPose)*(ghostScale or 1)*0.5,0)) then
+            placeGhost(past,ghostPosition,ghostPose,ghostScale)
+            placeGhost(live,current,entity.pose,entity.scale or 1)
+        else
+            past.part.Parent=nil;live.part.Parent=nil
+        end
+    end
+    local previousGround,previousSwing,observedTarget,observedHealth=nil,nil,nil,nil
+    local pendingHit=nil
+    local function updateBursts(now)
+        local onGround=M.Movement.isOnGround()
+        if settings.jumpParticles and previousGround==true and not onGround
+            and M.Movement.getVelocity().Y>0.02 and not M.Movement.isGliding() then
+            emitBurst(M.Movement.getPosition()+Vector3.new(0,0.12,0),"jump")
+        end
+        previousGround=onGround
+        if not settings.hitParticles then previousSwing=nil;observedTarget=nil;pendingHit=nil;return end
+        local target=M.Combat.getTargetedEntity_5(5)
+        local swing=M.Viewmodel.getSwingStartTime()
+        if swing and swing~=previousSwing and now-swing<0.3 then
+            if isVisibleDummy(target) and isVisiblePoint(M.Movement.getEyePosition_5(),visualPoint(target)) then
+                pendingHit={id=target.id,health=observedTarget==target.id and observedHealth or target.health,expiry=now+0.65}
+            end
+        end
+        previousSwing=swing
+        if pendingHit then
+            local entity=M.Entities.getEntityView(pendingHit.id)
+            if now>pendingHit.expiry or not isVisibleDummy(entity) then
+                pendingHit=nil
+            elseif entity.health<pendingHit.health then
+                if isVisiblePoint(M.Movement.getEyePosition_5(),visualPoint(entity)) then emitBurst(visualPoint(entity),"hit") end
+                pendingHit=nil
+            end
+        end
+        if isVisibleDummy(target) then observedTarget,observedHealth=target.id,target.health
+        else observedTarget,observedHealth=nil,nil end
+    end
+    local warned=false
+    local conn=RunService.RenderStepped:Connect(function(dt)
+        local ok,err=pcall(function()
+            updateParticles(dt)
+            if menuOpen or not M.Physics.isWorldLoaded() or M.Camera.isViewDetached()
+                or M.Entities.isLocalSpectating() or M.Entities.isLocalVanished() then
+                previousGround=nil;previousSwing=nil;pendingHit=nil;observedTarget=nil
+                clearHistory();return
+            end
+            if settings.hitParticles or settings.jumpParticles then updateBursts(time())
+            else previousGround=nil;previousSwing=nil;pendingHit=nil;observedTarget=nil end
+            if settings.positionHistory or historyId then updateHistory(dt,time()) end
+        end)
+        if not ok then
+            clearHistory()
+            if not warned then warn("[LUCID World Visuals]",err);warned=true end
+        else warned=false end
+    end)
+    gui.Destroying:Connect(function()
+        conn:Disconnect()
+        clearHistory()
+        past.part:Destroy();live.part:Destroy()
+        for _,p in ipairs(particlePool) do p.part:Destroy() end
+        visualsFolder:Destroy()
+    end)
+    end
+    local ok,err=pcall(initWorldVisuals)
+    if not ok then warn("[LUCID World Visuals startup]",err) end
+end
+
+scopeLabel.Text="READY  8.4"
+print("[LUCID 8.4] Core and visuals initialized")
