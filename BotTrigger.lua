@@ -1,6 +1,6 @@
 -- Standalone practice-dummy trigger. Run after the client has initialized.
 -- Practice-only aim and trigger for dummy entities; never selects player entities.
--- v8.5: independent ambient world particles; hit and jump effects preserved.
+-- v8.6: mobile chest equipment swap, visible dummy ESP and nametags; simplified visuals.
 local RS = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -139,12 +139,12 @@ vmMark.Parent = vmTab
 
 local combatPage = make("ScrollingFrame", frame, {
     BackgroundTransparency = 1, BorderSizePixel=0, Position = UDim2.fromOffset(93,41),
-    Size = UDim2.fromOffset(261,220), CanvasSize = UDim2.fromOffset(0,272),
+    Size = UDim2.fromOffset(261,220), CanvasSize = UDim2.fromOffset(0,318),
     ScrollBarThickness=2, ScrollBarImageColor3=palette.muted, ScrollingDirection=Enum.ScrollingDirection.Y,
 })
 local visualPage = make("ScrollingFrame", frame, {
     BackgroundTransparency=1,BorderSizePixel=0,Position=UDim2.fromOffset(93,41),Size=UDim2.fromOffset(261,220),Visible=false,
-    CanvasSize=UDim2.fromOffset(0,416),ScrollBarThickness=2,ScrollBarImageColor3=palette.muted,
+    CanvasSize=UDim2.fromOffset(0,458),ScrollBarThickness=2,ScrollBarImageColor3=palette.muted,
     ScrollingDirection=Enum.ScrollingDirection.Y,
 })
 
@@ -209,50 +209,22 @@ utility.spearHint.TextXAlignment=Enum.TextXAlignment.Center
 utility.spearHint.TextStrokeTransparency=0.35
 utility.spearHint.ZIndex=4
 utility.spearHint.Visible=false
-utility.moveTab=plainButton(frame,"Movement",UDim2.fromOffset(8,149),UDim2.fromOffset(66,31))
-utility.moveTab.TextSize=10
-utility.moveTab.TextXAlignment=Enum.TextXAlignment.Left
-make("UIPadding",utility.moveTab,{PaddingLeft=UDim.new(0,7)})
-utility.moveMark=combatMark:Clone()
-utility.moveMark.Parent=utility.moveTab
-utility.movePage=make("Frame",frame,{
-    BackgroundTransparency=1,Position=UDim2.fromOffset(93,41),Size=UDim2.fromOffset(261,220),Visible=false,
-})
-do
-    local page=utility.movePage
-    label(page,"Horizontal speed",12,UDim2.fromOffset(2,0),UDim2.new(1,-4,0,19),palette.muted)
-    utility.bpsLabel=label(page,"-- BPS",31,UDim2.fromOffset(2,19),UDim2.new(1,-4,0,39),palette.text,Enum.Font.GothamBold)
-    utility.bpsTrack=make("Frame",page,{
-        BackgroundColor3=palette.surface,BorderSizePixel=0,Position=UDim2.fromOffset(2,64),Size=UDim2.new(1,-6,0,6),
-    })
-    round(utility.bpsTrack,3)
-    utility.bpsFill=make("Frame",utility.bpsTrack,{
-        Size=UDim2.fromScale(0,1),BorderSizePixel=0,BackgroundColor3=palette.accent,
-    })
-    round(utility.bpsFill,3)
-    utility.bpsGoal=6
-    label(page,"Training goal",12,UDim2.fromOffset(2,80),UDim2.fromOffset(110,31))
-    local value=label(page,"6.0 BPS",12,UDim2.new(1,-119,0,80),UDim2.fromOffset(55,31),palette.text,Enum.Font.GothamMedium)
-    value.TextXAlignment=Enum.TextXAlignment.Center
-    local minus=plainButton(page,"-",UDim2.new(1,-151,0,80),UDim2.fromOffset(28,31))
-    local plus=plainButton(page,"+",UDim2.new(1,-60,0,80),UDim2.fromOffset(28,31))
-    minus.BackgroundTransparency=0.35
-    plus.BackgroundTransparency=0.35
-    local function stepGoal(delta)
-        utility.bpsGoal=math.clamp(utility.bpsGoal+delta,1,15)
-        value.Text=string.format("%.1f BPS",utility.bpsGoal)
-    end
-    minus.Activated:Connect(function() stepGoal(-0.5) end)
-    plus.Activated:Connect(function() stepGoal(0.5) end)
-    hairline(page,UDim2.fromOffset(2,119),UDim2.new(1,-6,0,1))
-    utility.stuckLabel=label(page,"Stuck block: --",12,UDim2.fromOffset(2,127),UDim2.new(1,-6,0,22),palette.muted)
-    utility.useLabel=label(page,"Item use: --",12,UDim2.fromOffset(2,151),UDim2.new(1,-6,0,22),palette.muted)
-    utility.moveNote=label(page,"Speed monitor only",10,UDim2.fromOffset(2,188),UDim2.new(1,-6,0,22),palette.muted)
-end
+utility.elytraButton,utility.elytraStatus,utility.paintElytra=createSwitch(combatPage,"Elytra Swap","Mobile / disabled",268,42)
+utility.elytraEnabled=false
+utility.mobileElytra=plainButton(root,"ELYTRA",UDim2.fromScale(0.79,0.43),UDim2.fromOffset(62,46))
+utility.mobileElytra.AnchorPoint=Vector2.new(0.5,0.5)
+utility.mobileElytra.Visible=false
+utility.mobileElytra.ZIndex=4
+glass(utility.mobileElytra,9,0.13)
+utility.elytraHint=label(utility.mobileElytra,"",9,UDim2.new(0.5,-80,1,5),UDim2.fromOffset(160,20),palette.text,Enum.Font.GothamMedium)
+utility.elytraHint.TextXAlignment=Enum.TextXAlignment.Center
+utility.elytraHint.TextStrokeTransparency=0.3
+utility.elytraHint.ZIndex=4
+utility.elytraHint.Visible=false
 
 local settings = {
     weather = "Off", shader = "Off", sky = "Default", swing = "Classic",
-    esp = false, worldParticles=true, worldParticleDensity="Normal", hitParticles=false, jumpParticles=false, positionHistory=false, hand = "Main",
+    esp = false, worldParticles=true, worldParticleDensity="Normal", jumpParticles=false, dummyESP=false, dummyNames=false, placeEffect=true, hand = "Main",
     Main = {x=0,y=0,z=0,size=1,pitch=0,yaw=0,roll=0},
     Offhand = {x=0,y=0,z=0,size=1,pitch=0,yaw=0,roll=0},
 }
@@ -307,16 +279,18 @@ local hudButton, _, paintHud = createSwitch(visualPage, "Target HUD", "", 224, 2
 do
     local function addVisualSwitch(name,key,detail,y,height)
         local row,_,paint=createSwitch(visualPage,name,detail,y,height)
+        paint(settings[key],false)
         row.Activated:Connect(function()
             settings[key]=not settings[key]
             paint(settings[key],false)
         end)
     end
-    addVisualSwitch("Hit particles","hitParticles","World space / dummy hit",255,38)
-    addVisualSwitch("Jump particles","jumpParticles","World space",296,38)
-    addVisualSwitch("Position History","positionHistory","Visual only / up to 9 blocks",337,38)
+    addVisualSwitch("Jump particles","jumpParticles","World space",255,38)
+    addVisualSwitch("Dummy ESP","dummyESP","Visible practice dummies",296,38)
+    addVisualSwitch("Dummy NameTags","dummyNames","Name / health / distance",337,38)
+    addVisualSwitch("Place Effect","placeEffect","Confirmed own block / 0.5s",378,38)
 end
-local visualStatus=label(visualPage,"Initializing visuals...",10,UDim2.fromOffset(2,380),UDim2.new(1,-5,0,31),palette.muted)
+local visualStatus=label(visualPage,"Initializing visuals...",10,UDim2.fromOffset(2,422),UDim2.new(1,-5,0,31),palette.muted)
 visualStatus.TextWrapped=true
 espButton.Activated:Connect(function()
     settings.esp = not settings.esp
@@ -377,7 +351,6 @@ end)
 
 local function openTab(which)
     combatPage.Visible, visualPage.Visible, vmPage.Visible = which == "combat", which == "visual", which == "vm"
-    utility.movePage.Visible = which == "movement"
     local function paintTab(tab, marker, active)
         tab.BackgroundTransparency = active and 0.25 or 1
         tab.TextColor3 = active and palette.text or palette.muted
@@ -386,12 +359,10 @@ local function openTab(which)
     paintTab(combatTab, combatMark, which == "combat")
     paintTab(visualTab, visualMark, which == "visual")
     paintTab(vmTab, vmMark, which == "vm")
-    paintTab(utility.moveTab, utility.moveMark, which == "movement")
 end
 combatTab.Activated:Connect(function() openTab("combat") end)
 visualTab.Activated:Connect(function() openTab("visual") end)
 vmTab.Activated:Connect(function() openTab("vm") end)
-utility.moveTab.Activated:Connect(function() openTab("movement") end)
 openTab("combat")
 
 -- Minimal portrait HUD, no circular gauge. A mini target portrait is rendered
@@ -522,6 +493,7 @@ local function setMenu(value)
     menuOpen = value
     frame.Visible = value
     utility.mobileSpear.Visible = utility.spearEnabled and not value
+    utility.mobileElytra.Visible=utility.elytraEnabled and UserInputService.TouchEnabled and not value
     targetHud.Visible = false
     launchIcon.Text = value and "x" or "L"
     if blur then
@@ -590,6 +562,7 @@ local function updateResponsive()
     targetScale.Scale = math.max(0.45, math.min(1, size.X*0.42/210, size.Y*0.17/69))
     targetHud.Position = UDim2.fromScale(wide and 0.63 or 0.5,wide and 0.55 or 0.60)
     utility.mobileSpear.Position = UDim2.fromScale(wide and 0.79 or 0.83,wide and 0.31 or 0.25)
+    utility.mobileElytra.Position=UDim2.fromScale(wide and 0.79 or 0.83,wide and 0.46 or 0.41)
     clampPosition(frame.Position.X.Scale*size.X, frame.Position.Y.Scale*size.Y)
 end
 gui.Parent = playerGui
@@ -937,7 +910,7 @@ if not ok then
     utility.totemStatus.Text = "Module error"
     utility.potionStatus.Text = "Module error"
     utility.spearStatus.Text = "Module error"
-    utility.moveNote.Text = "Movement unavailable"
+    utility.elytraStatus.Text = "Module error"
     warn("[DummyTrigger]", modules)
     return
 end
@@ -950,7 +923,7 @@ for key,spec in pairs({
     Items={M.SharedFolder,"ItemLookup"}, ItemUse={M.ControllerFolder,"ItemUseController"},
     Cooldowns={M.ControllerFolder,"ItemCooldowns"}, Effects={M.ControllerFolder,"ActiveEffects"},
     Potions={M.SharedFolder,"PotionEffects"}, InventoryRules={M.SharedFolder,"InventoryRules"},
-    PvpArea={M.SharedFolder,"PvpArea"},
+    PvpArea={M.SharedFolder,"PvpArea"}, ArmorSlots={M.SharedFolder,"ArmorSlots"},
 }) do
     task.spawn(function()
         local ok,result=pcall(function()
@@ -1459,6 +1432,171 @@ do
             warn("[LUCID Spear]",err)
         end
     end)
+    -- User-initiated chest equipment swap. Use the native inventory window's
+    -- hotbar swap behavior; do not construct remote packets or bypass rules.
+    local function initElytra()
+    local elytraTransaction=nil
+    local lastChestId=nil
+    local nextElytra=0
+    local function elytraMessage(message)
+        utility.elytraStatus.Text=message
+        utility.elytraHint.Text=message
+        utility.elytraHint.Visible=true
+        utility.elytraHintUntil=time()+3
+    end
+    local function finishElytra(message)
+        local t=elytraTransaction
+        elytraTransaction=nil
+        if t then
+            if t.opened and M.Inventory.isOpen() then M.Inventory.close() end
+            utility.busy=false
+        end
+        utility.mobileElytra.Text="ELYTRA"
+        utility.mobileElytra.BackgroundColor3=palette.glass
+        elytraMessage(message)
+        nextElytra=time()+0.3
+    end
+    local function chestSlot()
+        for _,info in pairs(M.ArmorSlots) do
+            if info.armorSlot=="chest" and type(info.inventorySlot)=="number" then return info.inventorySlot end
+        end
+    end
+    local function isChestArmor(info)
+        return info and info.armor and info.armor.slot=="chest" and info.kind~="glider"
+    end
+    local function startElytra()
+        if not utility.elytraEnabled or not UserInputService.TouchEnabled or menuOpen then return end
+        if utility.busy or time()<nextElytra then elytraMessage("Wait for inventory");return end
+        local reason=utilityDependency({"Items","InventoryRules","ArmorSlots"})
+        if reason then elytraMessage(reason);return end
+        if not M.Physics.isWorldLoaded() or M.Camera.isViewDetached()
+            or M.Entities.isLocalSpectating() or M.Entities.isLocalVanished()
+            or M.Inventory.isOpen() or M.Keybind.isInputBlocked()
+            or UserInputService:GetFocusedTextBox()~=nil or M.Movement.isUsingItem() then
+            elytraMessage("Close game menus / stop use");return
+        end
+        local chest=chestSlot()
+        local slots=readSlots()
+        if not chest or not slots then elytraMessage("Inventory unavailable");return end
+        local worn=slots[chest]
+        local wornId=M.Inventory.getWornItemId("chest")
+        if (worn and worn.itemId or nil)~=wornId then elytraMessage("Inventory changed");return end
+        local wornInfo=worn and M.Items[worn.itemId]
+        local equipArmor=wornInfo and wornInfo.kind=="glider"
+        if not equipArmor and wornInfo and not isChestArmor(wornInfo) then
+            elytraMessage("Chest item not supported");return
+        end
+        local source,best
+        for i=1,36 do
+            local stack=slots[i]
+            local info=stack and M.Items[stack.itemId]
+            if info and stack.count==1 and (stack.durability==nil or stack.durability>0)
+                and ((equipArmor and isChestArmor(info)) or (not equipArmor and info.kind=="glider")) then
+                local score=(i<=9 and 5 or 0)+(stack.durability or 0)*0.0001
+                if equipArmor then
+                    score=score+(info.armor.defense or 0)*100+(info.armor.toughness or 0)*10
+                    if stack.itemId==lastChestId then score=score+10000 end
+                end
+                if best==nil or score>best then source,best=i,score end
+            end
+        end
+        if not source then elytraMessage(equipArmor and "No chestplate" or "No Elytra");return end
+        nativeSwap=nativeSwap or resolveSwap()
+        if not nativeSwap then elytraMessage("Native inventory swap unavailable");return end
+        local hotbar=source
+        if source>9 then
+            hotbar=nil
+            for i=1,9 do if not slots[i] then hotbar=i;break end end
+            hotbar=hotbar or M.Inventory.getSelectedSlot_5()
+        end
+        elytraTransaction={source=source,chest=chest,hotbar=hotbar,desired=copyStack(slots[source]),
+            worn=copyStack(worn),displaced=copyStack(slots[hotbar]),equipArmor=equipArmor,
+            deadline=time()+0.9,opened=false}
+        utility.busy=true
+        utility.mobileElytra.Text="WAIT"
+        utility.mobileElytra.BackgroundColor3=palette.accentDark
+        elytraMessage("Swapping equipment")
+        M.Keybind.pressAction_5("openInventory")
+    end
+    local function elytraTick()
+        local t=elytraTransaction
+        if not t then return end
+        if M.Inventory.isOpen() then t.opened=true end
+        if not utility.elytraEnabled or menuOpen or not M.Physics.isWorldLoaded() or M.Camera.isViewDetached() then finishElytra("Cancelled");return end
+        if not M.Inventory.isOpen() then
+            if time()>t.deadline then finishElytra("Inventory did not open") end
+            return
+        end
+        t.opened=true
+        local slots=readSlots()
+        if not slots or not sameStack(slots[t.source],t.desired)
+            or not sameStack(slots[t.chest],t.worn) or not sameStack(slots[t.hotbar],t.displaced) then
+            finishElytra("Inventory changed");return
+        end
+        -- If the item is in the main inventory, move it via an ordinary hotbar
+        -- swap. Then swap the chest slot with that hotbar slot (the same
+        -- interaction as hovering chest armor and pressing its hotbar key).
+        if t.source~=t.hotbar then
+            nativeSwap({inventorySlot=t.source},t.hotbar)
+            slots=readSlots()
+            if not slots or not sameStack(slots[t.hotbar],t.desired) or not sameStack(slots[t.source],t.displaced) then
+                finishElytra("Hotbar swap rejected");return
+            end
+        end
+        nativeSwap({inventorySlot=t.chest},t.hotbar)
+        slots=readSlots()
+        local moved=slots and sameStack(slots[t.chest],t.desired) and sameStack(slots[t.hotbar],t.worn)
+        -- Restore the temporary hotbar slot, keeping the removed chest item
+        -- where the previous equipment came from. Never overwrite changed slots.
+        if t.source~=t.hotbar and slots and sameStack(slots[t.source],t.displaced)
+            and (moved or sameStack(slots[t.hotbar],t.desired)) then
+            nativeSwap({inventorySlot=t.source},t.hotbar)
+            local after=readSlots()
+            if not after or not sameStack(after[t.hotbar],t.displaced) then
+                finishElytra(moved and "Equipped / check hotbar" or "Check hotbar")
+                return
+            end
+        end
+        if moved then
+            if not t.equipArmor then lastChestId=t.worn and t.worn.itemId or nil end
+            finishElytra(t.equipArmor and "Chestplate selected" or "Elytra selected")
+        else finishElytra("Equipment swap rejected") end
+    end
+    utility.elytraButton.Activated:Connect(function()
+        if not UserInputService.TouchEnabled then
+            utility.elytraStatus.Text="Mobile only";return
+        end
+        utility.elytraEnabled=not utility.elytraEnabled
+        if not utility.elytraEnabled and elytraTransaction then finishElytra("Disabled") end
+        utility.paintElytra(utility.elytraEnabled,false)
+        utility.mobileElytra.Visible=utility.elytraEnabled and not menuOpen
+        utility.elytraStatus.Text=utility.elytraEnabled and "Tap ELYTRA to swap" or "Disabled"
+    end)
+    utility.mobileElytra.Activated:Connect(function()
+        local ok,err=pcall(startElytra)
+        if not ok then
+            if elytraTransaction then pcall(finishElytra,"Runtime error") end
+            warn("[LUCID Elytra]",err)
+        end
+    end)
+    local connection=RunService.RenderStepped:Connect(function()
+        if utility.elytraHintUntil and time()>=utility.elytraHintUntil then utility.elytraHint.Visible=false end
+        if elytraTransaction then
+            local ok,err=pcall(elytraTick)
+            if not ok then
+                pcall(finishElytra,"Runtime error")
+                elytraTransaction=nil;utility.busy=false
+                warn("[LUCID Elytra]",err)
+            end
+        end
+    end)
+    gui.Destroying:Connect(function()
+        connection:Disconnect()
+        utility.elytraEnabled=false
+        if elytraTransaction then pcall(finishElytra,"Disabled") end
+    end)
+    end
+    initElytra()
     local function totemTick()
         if time()<nextTotem then return end
         nextTotem=time()+0.16
@@ -1763,54 +1901,6 @@ do
         RunService:UnbindFromRenderStep(UTILITY_STEP)
         if transaction then pcall(endTransaction,transaction,"Disabled") end
     end)
-end
-
--- Read-only BPS meter: MovementController positions are already in blocks.
--- The target is a training goal, not a velocity override.
-do
-    local previous,elapsed,filtered=nil,0,nil
-    local sampleConnection=RunService.RenderStepped:Connect(function(dt)
-        elapsed+=dt
-        if elapsed<0.25 then return end
-        local interval=elapsed
-        elapsed=0
-        local ok,err=pcall(function()
-            if not M.Physics.isWorldLoaded() or M.Camera.isViewDetached() or M.Entities.isLocalSpectating() then
-                previous=nil;filtered=nil
-                utility.bpsLabel.Text="-- BPS"
-                utility.bpsFill.Size=UDim2.fromScale(0,1)
-                utility.stuckLabel.Text="Stuck block: --"
-                utility.useLabel.Text="Item use: --"
-                return
-            end
-            local position=M.Movement.getPosition()
-            if previous and interval<=1.5 then
-                local delta=position-previous
-                local measured=math.sqrt(delta.X*delta.X+delta.Z*delta.Z)/interval
-                if measured<=80 then
-                    filtered=filtered and filtered+(measured-filtered)*0.65 or measured
-                    utility.bpsLabel.Text=string.format("%.1f BPS",filtered)
-                    utility.bpsFill.Size=UDim2.fromScale(math.clamp(filtered/utility.bpsGoal,0,1),1)
-                else
-                    filtered=nil
-                    utility.bpsLabel.Text="-- BPS"
-                    utility.bpsFill.Size=UDim2.fromScale(0,1)
-                end
-            end
-            previous=position
-            local stuck=M.Physics.isStuckInBlock(position,M.Movement.getPose())
-            utility.stuckLabel.Text=stuck and "Stuck block: yes" or "Stuck block: no"
-            utility.useLabel.Text=M.Movement.isUsingItem() and "Item use: active" or "Item use: idle"
-            utility.moveNote.Text="Practice goal (read-only)"
-            utility.moveWarned=false
-        end)
-        if not ok then
-            previous=nil;filtered=nil
-            utility.moveNote.Text="Movement API unavailable"
-            if not utility.moveWarned then warn("[LUCID Movement]",err);utility.moveWarned=true end
-        end
-    end)
-    gui.Destroying:Connect(function() sampleConnection:Disconnect() end)
 end
 
 -- Cosmetic-only postrender transforms. Work from actual visible camera descendants
@@ -2275,16 +2365,232 @@ do
     end
 end
 
--- Local-only world particles and a recorded-position visualization. These
--- never move an entity, edit hitboxes used by combat, or change attack range.
+-- Cosmetic ESP and nametags for visible training dummies only. A local
+-- geometric marker follows observed entity positions and never affects collisions.
+do
+    local function initDummyMarkers()
+        local folder=make("Folder",workspace,{Name="LucidDummyMarkers"})
+        local records={}
+        local elapsed=0
+        local MAX_DISTANCE=24
+        local MAX_MARKERS=12
+        local block=M.Config.studsPerBlock
+        local function clear()
+            for id,r in pairs(records) do r.part:Destroy();records[id]=nil end
+        end
+        local function createMarker(id)
+            local p=make("Part",folder,{Name="DummyMarker",Size=Vector3.new(1,1,1),
+                Anchored=true,CanCollide=false,CanQuery=false,CanTouch=false,CastShadow=false,Transparency=1})
+            local outline=make("SelectionBox",p,{Adornee=p,Color3=palette.accent,SurfaceColor3=palette.accent,
+                SurfaceTransparency=0.93,LineThickness=0.035,Visible=false})
+            local billboard=make("BillboardGui",p,{Adornee=p,Size=UDim2.fromOffset(146,34),
+                AlwaysOnTop=false,MaxDistance=MAX_DISTANCE*block,Enabled=false})
+            local panel=make("Frame",billboard,{Size=UDim2.fromScale(1,1),BorderSizePixel=0,
+                BackgroundColor3=palette.glass,BackgroundTransparency=0.15})
+            round(panel,5)
+            make("UIStroke",panel,{Color=palette.accent,Transparency=0.35,Thickness=1})
+            local name=label(panel,"Training dummy",12,UDim2.fromOffset(5,1),UDim2.new(1,-10,0,17),palette.text,Enum.Font.GothamBold)
+            name.TextXAlignment=Enum.TextXAlignment.Center
+            local stats=label(panel,"",10,UDim2.fromOffset(5,17),UDim2.new(1,-10,0,15),palette.accent)
+            stats.TextXAlignment=Enum.TextXAlignment.Center
+            local record={part=p,outline=outline,billboard=billboard,name=name,stats=stats}
+            records[id]=record
+            return record
+        end
+        local function tick(dt)
+            if not (settings.dummyESP or settings.dummyNames) or menuOpen
+                or not M.Physics.isWorldLoaded() or M.Camera.isViewDetached()
+                or M.Entities.isLocalSpectating() or M.Entities.isLocalVanished() then
+                if next(records) then clear() end
+                elapsed=0;return
+            end
+            elapsed=elapsed+dt
+            if elapsed<1/24 then return end
+            elapsed=0
+            local eye=M.Movement.getEyePosition_5()
+            local choices={}
+            for _,e in pairs(M.Entities.getEntityViewList_5()) do
+                if e.id~=nil and not e.player and M.Entities.isDummy(e) and typeof(e.position)=="Vector3"
+                    and type(e.health)=="number" and e.health>0 and not e.isHidden and not e.isInvisible and not e.isVanished then
+                    local scale=type(e.scale)=="number" and e.scale or 1
+                    local h=M.Physics.getPoseHeight(e.pose)*scale
+                    local center=e.position+Vector3.new(0,h*0.5,0)
+                    local delta=center-eye
+                    local distance=delta.Magnitude
+                    if distance>0.001 and distance<=MAX_DISTANCE
+                        and M.Physics.getBlockHitDistance(eye,delta.Unit,distance)==nil then
+                        choices[#choices+1]={entity=e,center=center,height=h,scale=scale,distance=distance}
+                    end
+                end
+            end
+            table.sort(choices,function(a,b) return a.distance<b.distance end)
+            local seen={}
+            for i=1,math.min(MAX_MARKERS,#choices) do
+                local c=choices[i];local e=c.entity
+                seen[e.id]=true
+                local r=records[e.id] or createMarker(e.id)
+                local w=M.Physics.PLAYER_WIDTH*c.scale*block
+                local h=c.height*block
+                r.part.Size=Vector3.new(w,h,w)
+                r.part.CFrame=CFrame.new(c.center*block)
+                r.billboard.StudsOffset=Vector3.new(0,h*0.5+0.38,0)
+                r.outline.Visible=settings.dummyESP
+                r.billboard.Enabled=settings.dummyNames
+                local name
+                if typeof(e.model)=="Instance" and type(M.Config.world.nametagNameAttribute)=="string" then
+                    name=e.model:GetAttribute(M.Config.world.nametagNameAttribute)
+                end
+                r.name.Text=type(name)=="string" and name~="" and name or "Training dummy"
+                r.stats.Text=string.format("%d HP   |   %.1f blk",math.ceil(e.health),c.distance)
+            end
+            for id,r in pairs(records) do
+                if not seen[id] then r.part:Destroy();records[id]=nil end
+            end
+        end
+        local warned=false
+        local conn=RunService.RenderStepped:Connect(function(dt)
+            local ok,err=pcall(tick,dt)
+            if not ok then
+                clear()
+                if not warned then warn("[LUCID Dummy Markers]",err);warned=true end
+            else warned=false end
+        end)
+        gui.Destroying:Connect(function() conn:Disconnect();clear();folder:Destroy() end)
+    end
+    local ok,err=pcall(initDummyMarkers)
+    if not ok then warn("[LUCID Dummy Markers startup]",err) end
+end
+
+-- Placement feedback is passive: match this client's predicted models with
+-- the actual replicated placed-block folder. Rejected requests do not flash.
+do
+    local function initPlacementEffect()
+        local cfg=M.Config
+        local block=cfg.studsPerBlock
+        local folder=make("Folder",workspace,{Name="LucidPlacementEffects"})
+        local worlds={}
+        local effects={}
+        local function key(cell)
+            return string.format("%.0f:%.0f:%.0f",cell.X,cell.Y,cell.Z)
+        end
+        local function visibleAndNear(center)
+            if not M.Physics.isWorldLoaded() or M.Camera.isViewDetached() or M.Entities.isLocalSpectating() then return false end
+            local eye=M.Movement.getEyePosition_5()
+            local delta=center/block-eye
+            -- Only nearby placements; allow the new solid block itself to be
+            -- the first obstruction. Never draw through unrelated walls.
+            local distance=delta.Magnitude
+            if distance>math.max(1,cfg.building.reach)+1 or distance<=0.001 then return false end
+            local hit=M.Physics.getBlockHitDistance(eye,delta.Unit,distance)
+            return hit==nil or hit>=distance-0.90
+        end
+        local function flash(cell)
+            local center=(cell+Vector3.new(0.5,0.5,0.5))*block+cfg.building.gridOffset
+            if not visibleAndNear(center) then return end
+            if #effects>=24 then table.remove(effects,1).anchor:Destroy() end
+            local anchor=make("Part",folder,{Name="PlacedCell",Anchored=true,CanCollide=false,
+                CanTouch=false,CanQuery=false,CastShadow=false,Transparency=1,Size=Vector3.new(0.1,0.1,0.1),
+                CFrame=CFrame.new(center)})
+            local box=make("BoxHandleAdornment",anchor,{Adornee=anchor,Color3=palette.accent,
+                Size=Vector3.new(block,block,block)*1.045,Transparency=0.48,AlwaysOnTop=true,ZIndex=1})
+            effects[#effects+1]={anchor=anchor,box=box,started=time(),center=center}
+        end
+        local function readModel(model)
+            if not model:IsA("Model") then return end
+            local cell=model:GetAttribute("cell")
+            if typeof(cell)~="Vector3" then return end
+            return cell,model.Name,model:GetAttribute("blockState")
+        end
+        local function remember(w,model)
+            if not settings.placeEffect then return end
+            local cell,name,state=readModel(model)
+            if not cell then return end
+            local k=key(cell)
+            -- Save the previous real block (stacked blocks can be restored
+            -- after rejection). Exact state match avoids flashing a rollback.
+            w.pending[k]={cell=cell,name=name,state=state,expires=time()+2}
+        end
+        local function confirm(w,model)
+            local cell,name,state=readModel(model)
+            if not cell then return end
+            local k=key(cell)
+            local p=w.pending[k]
+            if not p or time()>p.expires or name~=p.name or state~=p.state then return end
+            w.pending[k]=nil
+            if settings.placeEffect then flash(cell) end
+        end
+        local function attach(w,child,includeExisting)
+            local predicted=child.Name=="PredictedBlocks"
+            local confirmed=child.Name==cfg.building.blocksFolderName
+            if not (predicted or confirmed) or w.folders[child] then return end
+            local cb=predicted and remember or confirm
+            w.folders[child]=child.ChildAdded:Connect(function(model)
+                local ok,err=pcall(cb,w,model)
+                if not ok then warn("[LUCID Placement Effect]",err) end
+            end)
+            if predicted and includeExisting then
+                for _,model in ipairs(child:GetChildren()) do remember(w,model) end
+            end
+        end
+        local function detachWorld(world)
+            local w=worlds[world]
+            if not w then return end
+            for _,conn in pairs(w.folders) do conn:Disconnect() end
+            for _,conn in ipairs(w.connections) do conn:Disconnect() end
+            worlds[world]=nil
+        end
+        local function attachWorld(world)
+            if worlds[world] or not table.find(cfg.world.collisionFolderNameList,world.Name) or world:IsA("Camera") then return end
+            local w={folders={},connections={},pending={}}
+            worlds[world]=w
+            w.connections[1]=world.ChildAdded:Connect(function(child) attach(w,child,true) end)
+            w.connections[2]=world.ChildRemoved:Connect(function(child)
+                local c=w.folders[child]
+                if c then c:Disconnect();w.folders[child]=nil end
+            end)
+            for _,child in ipairs(world:GetChildren()) do attach(w,child,false) end
+        end
+        for _,world in ipairs(workspace:GetChildren()) do attachWorld(world) end
+        local added=workspace.ChildAdded:Connect(attachWorld)
+        local removed=workspace.ChildRemoved:Connect(detachWorld)
+        local conn=RunService.RenderStepped:Connect(function()
+            local now=time()
+            for _,w in pairs(worlds) do
+                for k,p in pairs(w.pending) do
+                    if not settings.placeEffect or p.expires<now then w.pending[k]=nil end
+                end
+            end
+            for i=#effects,1,-1 do
+                local effect=effects[i]
+                local alpha=(now-effect.started)/0.5
+                if alpha>=1 or not settings.placeEffect or not visibleAndNear(effect.center) then
+                    effect.anchor:Destroy();table.remove(effects,i)
+                else
+                    local size=block*1.045*math.max(0.02,1-alpha)
+                    effect.box.Size=Vector3.new(size,size,size)
+                    effect.box.Transparency=0.48+0.52*alpha
+                end
+            end
+        end)
+        gui.Destroying:Connect(function()
+            conn:Disconnect();added:Disconnect();removed:Disconnect()
+            for world in pairs(worlds) do detachWorld(world) end
+            folder:Destroy()
+        end)
+    end
+    local ok,err=pcall(initPlacementEffect)
+    if not ok then warn("[LUCID Placement Effect startup]",err) end
+end
+
+-- Local-only jump particles. Ambient world particles have a separate lifecycle.
 do
     local function initWorldVisuals()
     local visualsFolder=make("Folder",workspace,{Name="LucidLocalWorldVisuals"})
     local particlePool={}
     local random=Random.new()
     local MAX_PARTICLES=64
-    local function emitBurst(position,kind)
-        local count=kind=="hit" and 14 or 10
+    local function emitBurst(position)
+        local count=10
         local block=M.Config.studsPerBlock
         for i=1,count do
             local record
@@ -2299,8 +2605,8 @@ do
                 particlePool[#particlePool+1]=record
             end
             local angle=random:NextNumber(0,math.pi*2)
-            local outward=random:NextNumber(0.65,kind=="hit" and 2.4 or 1.65)
-            local y=random:NextNumber(0.5,kind=="hit" and 1.6 or 0.95)
+            local outward=random:NextNumber(0.65,1.65)
+            local y=random:NextNumber(0.5,0.95)
             local tiny=block*random:NextNumber(0.035,0.085)
             record.age=0;record.duration=random:NextNumber(0.30,0.55);record.size=tiny
             record.position=position*block+Vector3.new(math.cos(angle)*0.12,0,math.sin(angle)*0.12)*block
@@ -2333,180 +2639,36 @@ do
             end
         end
     end
-    local function isVisibleDummy(entity)
-        return entity and not entity.player and M.Entities.isDummy(entity)
-            and typeof(entity.position)=="Vector3" and type(entity.health)=="number"
-            and not entity.isInvisible and not entity.isHidden and not entity.isVanished
-    end
-    local function visualPoint(entity)
-        return entity.position+Vector3.new(0,M.Physics.getPoseHeight(entity.pose)*(entity.scale or 1)*0.55,0)
-    end
-    local function isVisiblePoint(eye,point)
-        local delta=point-eye
-        local distance=delta.Magnitude
-        return distance<0.001 or M.Physics.getBlockHitDistance(eye,delta.Unit,distance)==nil
-    end
-    local function makeGhost(name,color,caption)
-        local part=make("Part",nil,{
-            Name=name,Anchored=true,CanCollide=false,CanQuery=false,CanTouch=false,
-            CastShadow=false,Transparency=1,Size=Vector3.new(1,1,1),
-        })
-        make("SelectionBox",part,{
-            Adornee=part,Color3=color,SurfaceColor3=color,
-            LineThickness=0.028,SurfaceTransparency=0.95,
-        })
-        local tag=make("BillboardGui",part,{
-            Size=UDim2.fromOffset(90,18),StudsOffset=Vector3.new(0,1.5,0),AlwaysOnTop=false,MaxDistance=70,
-        })
-        local l=label(tag,caption,10,UDim2.fromScale(0,0),UDim2.fromScale(1,1),color,Enum.Font.GothamMedium)
-        l.TextXAlignment=Enum.TextXAlignment.Center
-        l.TextStrokeTransparency=0.3
-        return {part=part,tag=tag}
-    end
-    local past=makeGhost("RecordedDummyPosition",palette.accent,"PAST / VISUAL")
-    local live=makeGhost("CurrentDummyPosition",palette.text,"LIVE")
-    local historyId,ghostPosition,ghostPose,ghostScale=nil,nil,nil,nil
-    local approachAnchor,following=nil,false
-    local samples={}
-    local lastSample=-math.huge
-    local function clearHistory()
-        historyId=nil;ghostPosition=nil;ghostPose=nil;ghostScale=nil
-        approachAnchor=nil;following=false
-        table.clear(samples)
-        lastSample=-math.huge
-        past.part.Parent=nil;live.part.Parent=nil
-    end
-    local function placeGhost(box,position,pose,scale)
-        local b=M.Config.studsPerBlock
-        local width=M.Physics.PLAYER_WIDTH*(scale or 1)*b
-        local height=M.Physics.getPoseHeight(pose)*(scale or 1)*b
-        box.part.Size=Vector3.new(width,height,width)
-        box.part.CFrame=CFrame.new(position*b+Vector3.new(0,height/2,0))
-        box.tag.StudsOffset=Vector3.new(0,height/2+0.12,0)
-        box.part.Parent=visualsFolder
-    end
-    local function updateHistory(dt,now)
-        if not settings.positionHistory or menuOpen then clearHistory();return end
-        local own=M.Movement.getPosition()
-        local eye=M.Movement.getEyePosition_5()
-        local entity=historyId and M.Entities.getEntityView(historyId)
-        if not isVisibleDummy(entity) or entity.health<=0 or (entity.position-own).Magnitude>9
-            or not isVisiblePoint(eye,visualPoint(entity)) then
-            clearHistory()
-            entity=M.Combat.getTargetedEntity_5(3)
-            if not isVisibleDummy(entity) or entity.health<=0 or (entity.position-own).Magnitude>3.1
-                or not isVisiblePoint(eye,visualPoint(entity)) then return end
-            historyId=entity.id
-            ghostPosition,ghostPose,ghostScale=entity.position,entity.pose,entity.scale or 1
-        end
-        local current=entity.position
-        local distance=(current-own).Magnitude
-        if distance<=2.9 then
-            ghostPosition,ghostPose,ghostScale=current,entity.pose,entity.scale or 1
-            approachAnchor=nil;following=false
-            table.clear(samples)
-            past.part.Parent=nil;live.part.Parent=nil
-            return
-        end
-        if now-lastSample>=0.075 then
-            lastSample=now
-            local last=samples[#samples]
-            if not last or (last.position-current).Magnitude>0.035 then
-                -- Bounded queue of actual past positions, not extrapolated hits.
-                if #samples>=64 then table.remove(samples,1) end
-                samples[#samples+1]={position=current,pose=entity.pose,scale=entity.scale or 1}
-            end
-        end
-        -- Hold the recording while the viewer stands still. Only advance
-        -- along the recorded path when the viewer actually approaches it.
-        if not approachAnchor then approachAnchor=own end
-        local ghostDistance=(ghostPosition-own).Magnitude
-        if not following and ghostDistance<=2.65 and (own-approachAnchor).Magnitude>0.15
-            and ghostDistance<(ghostPosition-approachAnchor).Magnitude-0.10 then
-            following=true
-        elseif following and ghostDistance>2.9 then
-            following=false;approachAnchor=own
-        end
-        if following and samples[1] then
-            local nextPosition=samples[1]
-            local delta=nextPosition.position-ghostPosition
-            local distanceToSample=delta.Magnitude
-            local step=math.min(dt,0.10)*2.8
-            if distanceToSample<=step or distanceToSample<0.01 then
-                ghostPosition=nextPosition.position
-                ghostPose,ghostScale=nextPosition.pose,nextPosition.scale
-                table.remove(samples,1)
-            else
-                ghostPosition=ghostPosition+delta.Unit*step
-            end
-        end
-        if (ghostPosition-own).Magnitude<=9 and (ghostPosition-current).Magnitude>0.08
-            and isVisiblePoint(eye,ghostPosition+Vector3.new(0,M.Physics.getPoseHeight(ghostPose)*(ghostScale or 1)*0.5,0)) then
-            placeGhost(past,ghostPosition,ghostPose,ghostScale)
-            placeGhost(live,current,entity.pose,entity.scale or 1)
-        else
-            past.part.Parent=nil;live.part.Parent=nil
-        end
-    end
-    local previousGround,previousSwing,observedTarget,observedHealth=nil,nil,nil,nil
-    local pendingHit=nil
-    local function updateBursts(now)
-        local onGround=M.Movement.isOnGround()
-        if settings.jumpParticles and previousGround==true and not onGround
-            and M.Movement.getVelocity().Y>0.02 and not M.Movement.isGliding() then
-            emitBurst(M.Movement.getPosition()+Vector3.new(0,0.12,0),"jump")
-        end
-        previousGround=onGround
-        if not settings.hitParticles then previousSwing=nil;observedTarget=nil;pendingHit=nil;return end
-        local target=M.Combat.getTargetedEntity_5(5)
-        local swing=M.Viewmodel.getSwingStartTime()
-        if swing and swing~=previousSwing and now-swing<0.3 then
-            if isVisibleDummy(target) and isVisiblePoint(M.Movement.getEyePosition_5(),visualPoint(target)) then
-                pendingHit={id=target.id,health=observedTarget==target.id and observedHealth or target.health,expiry=now+0.65}
-            end
-        end
-        previousSwing=swing
-        if pendingHit then
-            local entity=M.Entities.getEntityView(pendingHit.id)
-            if now>pendingHit.expiry or not isVisibleDummy(entity) then
-                pendingHit=nil
-            elseif entity.health<pendingHit.health then
-                if isVisiblePoint(M.Movement.getEyePosition_5(),visualPoint(entity)) then emitBurst(visualPoint(entity),"hit") end
-                pendingHit=nil
-            end
-        end
-        if isVisibleDummy(target) then observedTarget,observedHealth=target.id,target.health
-        else observedTarget,observedHealth=nil,nil end
-    end
+    local previousGround
     local warned=false
     local conn=RunService.RenderStepped:Connect(function(dt)
         local ok,err=pcall(function()
             updateParticles(dt)
-            if menuOpen or not M.Physics.isWorldLoaded() or M.Camera.isViewDetached()
-                or M.Entities.isLocalSpectating() or M.Entities.isLocalVanished() then
-                previousGround=nil;previousSwing=nil;pendingHit=nil;observedTarget=nil
-                clearHistory();return
+            if not settings.jumpParticles or menuOpen or not M.Physics.isWorldLoaded()
+                or M.Camera.isViewDetached() or M.Entities.isLocalSpectating() or M.Entities.isLocalVanished() then
+                previousGround=nil
+                return
             end
-            if settings.hitParticles or settings.jumpParticles then updateBursts(time())
-            else previousGround=nil;previousSwing=nil;pendingHit=nil;observedTarget=nil end
-            if settings.positionHistory or historyId then updateHistory(dt,time()) end
+            local onGround=M.Movement.isOnGround()
+            if previousGround==true and not onGround and M.Movement.getVelocity().Y>0.02 and not M.Movement.isGliding() then
+                emitBurst(M.Movement.getPosition()+Vector3.new(0,0.12,0))
+            end
+            previousGround=onGround
         end)
         if not ok then
-            clearHistory()
-            if not warned then warn("[LUCID World Visuals]",err);warned=true end
+            previousGround=nil
+            if not warned then warn("[LUCID Jump Particles]",err);warned=true end
         else warned=false end
     end)
     gui.Destroying:Connect(function()
         conn:Disconnect()
-        clearHistory()
-        past.part:Destroy();live.part:Destroy()
         for _,p in ipairs(particlePool) do p.part:Destroy() end
         visualsFolder:Destroy()
     end)
     end
     local ok,err=pcall(initWorldVisuals)
-    if not ok then warn("[LUCID World Visuals startup]",err) end
+    if not ok then warn("[LUCID Jump Particles startup]",err) end
 end
 
-scopeLabel.Text="READY  8.5"
-print("[LUCID 8.5] Core and visuals initialized")
+scopeLabel.Text="READY  8.6"
+print("[LUCID 8.6] Core and visuals initialized")
