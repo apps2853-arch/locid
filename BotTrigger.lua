@@ -1,6 +1,6 @@
 -- Standalone practice-dummy trigger. Run after the client has initialized.
 -- Practice-only aim and trigger for dummy entities; never selects player entities.
--- v8.7: isolated dummy build drills, existing mobile swap and confirmed placement visuals.
+-- v8.8: passive shared-practice guide; isolated automation remains restricted.
 local RS = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -1465,6 +1465,7 @@ do
         local modes={"web","crystal","anchor"}
         local mode=nil
         local transaction=nil
+        local guide=nil
         local hintUntil=0
         local stepName="LucidIsolatedBuildDrill"
         local up=Vector3.new(0,1,0)
@@ -1483,7 +1484,7 @@ do
         local function guard(t,finalWait)
             -- A dummy alone in a shared server is not proof of isolation.
             local humans=Players:GetPlayers()
-            if #humans~=1 or humans[1]~=Players.LocalPlayer then return "Solo practice only" end
+            if #humans~=1 or humans[1]~=Players.LocalPlayer then return "Solo automation / "..#humans.." players" end
             if menuOpen or M.Inventory.isOpen() then return "Close menu / inventory" end
             if not M.Physics.isWorldLoaded() or M.Camera.isViewDetached() or M.Entities.isLocalSpectating()
                 or M.Entities.isLocalVanished() then return "World / camera unavailable" end
@@ -1534,7 +1535,7 @@ do
                     end
                 end)
             end
-            utility.buildButton.Text="DRILL"
+            utility.buildButton.Text=#Players:GetPlayers()>1 and "GUIDE" or "DRILL"
             utility.buildButton.BackgroundColor3=palette.glass
             message(s)
         end
@@ -1625,10 +1626,109 @@ do
         local function mark(cell)
             if utility.flashPracticeCell then utility.flashPracticeCell(cell) end
         end
+        -- Shared-server guide is observational only: no hotbar selection, camera
+        -- modification, simulated input, remote events or attack calls.
+        local function guideMessage(s)
+            message(s)
+            hintUntil=math.huge
+        end
+        local function finishGuide(s)
+            if not guide then return end
+            guide=nil;utility.guideActive=false;utility.busy=false
+            utility.buildButton.Text=#Players:GetPlayers()>1 and "GUIDE" or "DRILL"
+            utility.buildButton.BackgroundColor3=palette.glass
+            message(s)
+        end
+        local function guideReady()
+            if menuOpen or not M.Physics.isWorldLoaded() or M.Camera.isViewDetached()
+                or M.Entities.isLocalSpectating() or M.Entities.isLocalVanished() then return false end
+            return true
+        end
+        local function startGuide()
+            if not guideReady() or M.Inventory.isOpen() then message("Close menus / load world");return end
+            local e=M.Combat.getTargetedEntity_5(math.min(3,M.Combat.getReach()))
+            if not activeDummy(e) then message("Aim at a nearby dummy");return end
+            guide={mode=mode,dummyId=e.id,stage="base",deadline=time()+60,
+                baseId=mode=="web" and "cobweb" or mode=="crystal" and "obsidian" or M.Anchors.BLOCK_NAME,
+                desiredCharge=utility.anchorCharges,oldCrystals={}}
+            utility.guideActive=true;utility.busy=true
+            utility.buildButton.Text="STOP"
+            utility.buildButton.BackgroundColor3=palette.accentDark
+            guideMessage("Manual: place "..guide.baseId)
+        end
+        local function guidePlacement(cell,id)
+            local g=guide
+            if not g or g.stage~="base" or id~=g.baseId or not guideReady() then return end
+            local e=M.Entities.getEntityView(g.dummyId)
+            if not activeDummy(e) then return end
+            local center=M.Placement.getCellCorner(cell)+Vector3.new(.5,.5,.5)
+            if (e.position-center).Magnitude>2.5 or (M.Movement.getEyePosition_5()-center).Magnitude>M.Config.building.reach+0.5 then return end
+            g.cell=cell;g.deadline=time()+60
+            if g.mode=="web" then finishGuide("Web observed");return end
+            if g.mode=="crystal" then
+                for _,c in M.CrystalRenderer.getCrystalList() do g.oldCrystals[c.id]=true end
+                g.stage="crystal"
+                guideMessage("Manual: place crystal")
+            else
+                g.stage="charge";g.lastCharge=0
+                guideMessage("Manual: charge anchor")
+            end
+        end
+        utility.onGuidePlacement=function(cell,id)
+            local ok,err=pcall(guidePlacement,cell,id)
+            if not ok then finishGuide("Guide error / console");warn("[LUCID Guide]",err) end
+        end
+        local function guideTick()
+            local g=guide
+            if not g then return end
+            if not guideReady() then finishGuide("Guide cancelled");return end
+            if time()>g.deadline then finishGuide("Guide timed out");return end
+            if g.stage=="base" then
+                if not activeDummy(M.Entities.getEntityView(g.dummyId)) then finishGuide("Dummy unavailable") end
+                return
+            end
+            local center=M.Placement.getCellCorner(g.cell)+Vector3.new(.5,.5,.5)
+            if (M.Movement.getEyePosition_5()-center).Magnitude>M.Config.building.reach+1 then finishGuide("Moved away from drill");return end
+            if g.stage=="crystal" then
+                local c=findCrystal(g)
+                if c then
+                    g.crystalId=c.id;g.stage="crystalRemoved";g.deadline=time()+60
+                    mark(g.cell+up)
+                    guideMessage("Crystal observed / manual finish")
+                end
+            elseif g.stage=="crystalRemoved" then
+                for _,c in M.CrystalRenderer.getCrystalList() do if c.id==g.crystalId then return end end
+                finishGuide("Crystal removed / observed")
+            elseif g.stage=="charge" or g.stage=="anchorRemoved" then
+                local model=realBlock(g.cell,g.baseId)
+                if not model then
+                    finishGuide(g.stage=="anchorRemoved" and "Anchor removed / observed" or "Anchor disappeared")
+                    return
+                end
+                local charge=M.Anchors.getCharge(M.Placement.getBlockState(model).propertyLookup)
+                if charge~=g.lastCharge then
+                    if charge>g.lastCharge then mark(g.cell) end
+                    g.lastCharge=charge
+                end
+                if g.stage=="charge" then
+                    if charge>=g.desiredCharge then
+                        g.stage="anchorRemoved";g.deadline=time()+60
+                        guideMessage("Charge observed / manual finish")
+                    else guideMessage("Manual charge: "..charge.."/"..g.desiredCharge) end
+                end
+            end
+        end
         local function start()
             if not mode or menuOpen then return end
             if transaction then finish("Cancelled");return end
+            if guide then finishGuide("Guide cancelled");return end
             if utility.busy then message("Busy");return end
+            if #Players:GetPlayers()>1 then
+                local guideDeps=mode=="web" and {"Placement"} or mode=="crystal" and {"Placement","CrystalRules","CrystalRenderer"} or {"Placement","Anchors"}
+                local err=utilityDependency(guideDeps)
+                if err then message(err);return end
+                startGuide();return
+            end
             local err=utilityDependency(deps)
             if err then message(err);return end
             local bad=guard()
@@ -1757,29 +1857,39 @@ do
             local row=utility.buildRows[name]
             row.button.Activated:Connect(function()
                 if transaction then finish("Cancelled") end
+                if guide then finishGuide("Guide cancelled") end
                 if mode==name then mode=nil else mode=name end
                 utility.buildEnabled=mode~=nil
                 for _,key in ipairs(modes) do
                     local r=utility.buildRows[key];r.paint(key==mode,false)
-                    r.status.Text=key==mode and "Aim at dummy / tap DRILL" or "Disabled"
+                    r.status.Text=key==mode and (#Players:GetPlayers()>1 and "Shared: manual guide" or "Aim at dummy / tap DRILL") or "Disabled"
                 end
+                utility.buildButton.Text=#Players:GetPlayers()>1 and "GUIDE" or "DRILL"
                 utility.buildButton.Visible=utility.buildEnabled and not menuOpen
                 utility.buildHint.Visible=false
             end)
         end
         utility.buildButton.Activated:Connect(function()
             local ok,err=pcall(start)
-            if not ok then finish("Error / see console");warn("[LUCID Drill]",err) end
+            if not ok then
+                if guide then finishGuide("Guide error / console") else finish("Error / see console") end
+                warn("[LUCID Drill]",err)
+            end
         end)
         RunService:BindToRenderStep(stepName,Enum.RenderPriority.Camera.Value+3,function()
             if time()>=hintUntil then utility.buildHint.Visible=false end
-            if transaction then
+            if guide then
+                local ok,err=pcall(guideTick)
+                if not ok then finishGuide("Guide error / console");warn("[LUCID Guide]",err) end
+            elseif transaction then
                 local ok,err=pcall(tick)
                 if not ok then finish("Error / see console");warn("[LUCID Drill]",err) end
             end
         end)
         gui.Destroying:Connect(function()
             RunService:UnbindFromRenderStep(stepName)
+            utility.onGuidePlacement=nil
+            if guide then pcall(finishGuide,"Disabled") end
             if transaction then pcall(finish,"Disabled") end
         end)
     end
@@ -2857,7 +2967,7 @@ do
             return cell,model.Name,model:GetAttribute("blockState")
         end
         local function remember(w,model)
-            if not settings.placeEffect then return end
+            if not settings.placeEffect and not utility.guideActive then return end
             local cell,name,state=readModel(model)
             if not cell then return end
             local k=key(cell)
@@ -2873,6 +2983,7 @@ do
             if not p or time()>p.expires or name~=p.name or state~=p.state then return end
             w.pending[k]=nil
             if settings.placeEffect then flash(cell) end
+            if utility.guideActive and utility.onGuidePlacement then utility.onGuidePlacement(cell,name) end
         end
         local function attach(w,child,includeExisting)
             local predicted=child.Name=="PredictedBlocks"
@@ -2912,7 +3023,7 @@ do
             local now=time()
             for _,w in pairs(worlds) do
                 for k,p in pairs(w.pending) do
-                    if not settings.placeEffect or p.expires<now then w.pending[k]=nil end
+                    if (not settings.placeEffect and not utility.guideActive) or p.expires<now then w.pending[k]=nil end
                 end
             end
             for i=#effects,1,-1 do
@@ -3026,5 +3137,5 @@ do
     if not ok then warn("[LUCID Jump Particles startup]",err) end
 end
 
-scopeLabel.Text="READY  8.7"
-print("[LUCID 8.7] Core and visuals initialized")
+scopeLabel.Text="READY  8.8"
+print("[LUCID 8.8] Core and visuals initialized")
