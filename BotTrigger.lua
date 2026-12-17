@@ -1,6 +1,6 @@
 -- Standalone practice-dummy trigger. Run after the client has initialized.
 -- Practice-only aim and trigger for dummy entities; never selects player entities.
--- v8.9: original local sword skins, glint, compact labels and movable mobile controls.
+-- v9.0: expanded original cosmetics, motion visuals and explicit wind-orb shortcut.
 local RS = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -151,13 +151,13 @@ local combatPage = make("ScrollingFrame", frame, {
 })
 local visualPage = make("ScrollingFrame", frame, {
     BackgroundTransparency=1,BorderSizePixel=0,Position=UDim2.fromOffset(93,41),Size=UDim2.fromOffset(261,220),Visible=false,
-    CanvasSize=UDim2.fromOffset(0,488),ScrollBarThickness=2,ScrollBarImageColor3=palette.muted,
+    CanvasSize=UDim2.fromOffset(0,655),ScrollBarThickness=2,ScrollBarImageColor3=palette.muted,
     ScrollingDirection=Enum.ScrollingDirection.Y,
 })
 
 local vmPage = make("ScrollingFrame", frame, {
     BackgroundTransparency = 1, BorderSizePixel = 0, Position = UDim2.fromOffset(93,41),
-    Size = UDim2.fromOffset(261,220), CanvasSize = UDim2.fromOffset(0,458),
+    Size = UDim2.fromOffset(261,220), CanvasSize = UDim2.fromOffset(0,488),
     ScrollBarThickness = 2, ScrollBarImageColor3 = palette.muted, Visible = false,
     ScrollingDirection = Enum.ScrollingDirection.Y,
 })
@@ -243,7 +243,8 @@ glass(utility.layoutReset,7,0.15)
 
 local settings = {
     weather = "Off", shader = "Off", sky = "Default", swing = "Classic",
-    swordSkin="Default",glintColor="Off",glintSpeed="Normal",nameTagSize="Compact",
+    swordSkin="Default",glintColor="Off",glintSpeed="Normal",glintPattern="Sweep",nameTagSize="Compact",
+    reticle="Off",reticleColor="Theme",speedHUD=false,motionTrail="Off",trailDuration="Normal",
     esp = false, worldParticles=true, worldParticleDensity="Normal", jumpParticles=false, dummyESP=false, dummyNames=false, placeEffect=true, hand = "Main",
     Main = {x=0,y=0,z=0,size=1,pitch=0,yaw=0,roll=0},
     Offhand = {x=0,y=0,z=0,size=1,pitch=0,yaw=0,roll=0},
@@ -309,9 +310,14 @@ do
     addVisualSwitch("Dummy ESP","dummyESP","Visible practice dummies",296,38)
     addVisualSwitch("Dummy NameTags","dummyNames","Name / health / distance",337,38)
     addVisualSwitch("Place Effect","placeEffect","Confirmed own block / 0.5s",378,38)
+    addVisualSwitch("Speed HUD","speedHUD","Measured horizontal BPS",515,38)
 end
 cycleRow(visualPage,"NameTag size","nameTagSize",{"Compact","Tiny","Medium"},421,27)
-local visualStatus=label(visualPage,"Initializing visuals...",10,UDim2.fromOffset(2,452),UDim2.new(1,-5,0,31),palette.muted)
+cycleRow(visualPage,"Reticle overlay","reticle",{"Off","Dot","Ring","Brackets"},452,27)
+cycleRow(visualPage,"Reticle color","reticleColor",{"Theme","White","Cyan","Gold"},482,27)
+cycleRow(visualPage,"Motion Trail","motionTrail",{"Off","Ribbon","Dots"},558,27)
+cycleRow(visualPage,"Trail duration","trailDuration",{"Short","Normal","Long"},588,27)
+local visualStatus=label(visualPage,"Initializing visuals...",10,UDim2.fromOffset(2,620),UDim2.new(1,-5,0,31),palette.muted)
 visualStatus.TextWrapped=true
 espButton.Activated:Connect(function()
     settings.esp = not settings.esp
@@ -365,10 +371,11 @@ local previewSwing
 local previewButton=plainButton(vmPage,"Preview swing",UDim2.fromOffset(0,310),UDim2.new(1,-6,0,29))
 previewButton.BackgroundColor3=palette.accentDark
 previewButton.BackgroundTransparency=0.25
-cycleRow(vmPage,"Sword skin","swordSkin",{"Default","Prism","Katana","Obsidian"},344,27)
-cycleRow(vmPage,"Custom glint","glintColor",{"Off","Violet","Cyan","Pink","Gold","Rainbow"},374,27)
+cycleRow(vmPage,"Sword skin","swordSkin",{"Default","Prism","Katana","Obsidian","Frostbite","Ember","Void Fang","Solar"},344,27)
+cycleRow(vmPage,"Custom glint","glintColor",{"Off","Violet","Cyan","Pink","Gold","Rainbow","Emerald","Crimson","Pearl","Aurora","Sunset"},374,27)
 cycleRow(vmPage,"Glint speed","glintSpeed",{"Normal","Slow","Fast"},404,27)
-local vmStatus=label(vmPage,"Waiting for viewmodel",10,UDim2.fromOffset(2,435),UDim2.new(1,-8,0,20),palette.muted)
+cycleRow(vmPage,"Glint pattern","glintPattern",{"Sweep","Pulse","Twin","Wave"},434,27)
+local vmStatus=label(vmPage,"Waiting for viewmodel",10,UDim2.fromOffset(2,465),UDim2.new(1,-8,0,20),palette.muted)
 previewButton.Activated:Connect(function()
     if previewSwing then previewSwing() end
 end)
@@ -1331,6 +1338,7 @@ do
         end
         return nil
     end
+    utility.readHotbarSnapshot=readSlots
     local function resolveSwap()
         -- Exact closure chain in the provided InventoryController_5 build.
         -- Validate module identities instead of treating arbitrary closures as setters.
@@ -1827,8 +1835,8 @@ do
     end)
 end
 
--- An additional mobile use button for a manually equipped wind orb. The
--- regular item-use controller handles aim, consumption, animation and cooldown.
+-- A user-operated quick-select/use shortcut. Selection and throwing require
+-- separate taps; normal aim, animation and cooldown are not overridden.
 do
     local nextTap=0
     local hideAt=0
@@ -1850,7 +1858,21 @@ do
             or M.Movement.isUsingItem() or UserInputService:GetFocusedTextBox()~=nil then windMessage("Use unavailable");return end
         local stack=M.Inventory.getSelectedStack()
         local info=stack and M.Items[stack.itemId]
-        if not info or info.kind~="windCharge" or stack.count<=0 then windMessage("Hold Wind Orb");return end
+        if not info or info.kind~="windCharge" or stack.count<=0 then
+            local slots=utility.readHotbarSnapshot and utility.readHotbarSnapshot()
+            if not slots then windMessage("Choose Wind Orb manually");return end
+            for i=1,9 do
+                local candidate=slots[i]
+                local item=candidate and M.Items[candidate.itemId]
+                if item and item.kind=="windCharge" and candidate.count>0 then
+                    nextTap=time()+.15
+                    M.Inventory.selectSlot_5(i)
+                    windMessage(M.Inventory.getSelectedSlot_5()==i and "Wind Orb selected / tap again" or "Selecting Wind Orb / tap again")
+                    return -- never throw automatically after a slot switch
+                end
+            end
+            windMessage("Put Wind Orb in hotbar");return
+        end
         if not M.ItemUse.hasUse(info) then windMessage("Native use unavailable");return end
         if M.Cooldowns.isCoolingDown(stack.itemId) then windMessage("Wind Orb cooling down");return end
         if M.Movement.getLookVector().Y>-.65 then windMessage("Look down first");return end
@@ -1866,7 +1888,7 @@ do
         if not utility.windEnabled then pending=nil;utility.windHint.Visible=false end
         utility.paintWind(utility.windEnabled,false)
         utility.mobileWind.Visible=utility.layoutEditing or (utility.windEnabled and not menuOpen)
-        utility.windStatus.Text=utility.windEnabled and "Hold orb / look down / tap" or "Disabled"
+        utility.windStatus.Text=utility.windEnabled and "Tap to equip / tap to use" or "Disabled"
     end)
     utility.mobileWind.Activated:Connect(function()
         local ok,err=pcall(handleWind)
@@ -1986,11 +2008,12 @@ do
     local cosmeticModel,cosmeticStyle,cosmeticCamera,cosmeticSource,skinAnchor=nil,nil,nil,nil,nil
     local skinUp,skinBack=nil,nil
     local skinPieces={}
-    local shine=nil
+    local shine,shine2=nil,nil
     local glint=nil
     local appearanceSaved={}
     local colors={Violet=Color3.fromRGB(177,111,255),Cyan=Color3.fromRGB(79,237,255),
-        Pink=Color3.fromRGB(255,104,181),Gold=Color3.fromRGB(255,204,92)}
+        Pink=Color3.fromRGB(255,104,181),Gold=Color3.fromRGB(255,204,92),
+        Emerald=Color3.fromRGB(72,235,137),Crimson=Color3.fromRGB(255,61,73),Pearl=Color3.fromRGB(235,240,255)}
     local skinDefinitions={
         Prism={
             {{0,-.37,0},{.085,.25,.085},Color3.fromRGB(29,35,48),"Metal"},
@@ -2023,6 +2046,50 @@ do
             {{0,.13,-.049},{.038,.43,.018},Color3.fromRGB(203,144,255),"Neon"},
             {{0,.423,0},{.17,.17,.075},Color3.fromRGB(69,53,92),"Metal",45},
         },
+        Frostbite={
+            {{0,-.375,0},{.083,.26,.085},Color3.fromRGB(28,53,76),"Metal"},
+            {{0,-.48,0},{.105,.075,.105},Color3.fromRGB(131,204,245),"Metal",45},
+            {{0,-.23,0},{.27,.048,.095},Color3.fromRGB(126,185,219),"Metal"},
+            {{0,.072,0},{.19,.54,.065},Color3.fromRGB(141,205,238),"Metal"},
+            {{-.10,.115,0},{.054,.45,.065},Color3.fromRGB(221,253,255),"Neon",-6},
+            {{.10,.115,0},{.054,.45,.065},Color3.fromRGB(221,253,255),"Neon",6},
+            {{0,.362,0},{.155,.155,.06},Color3.fromRGB(189,240,255),"Metal",45},
+            {{0,.458,0},{.085,.085,.045},Color3.fromRGB(240,255,255),"Neon",45},
+            {{0,-.213,.054},{.072,.072,.022},Color3.fromRGB(215,253,255),"Neon",45},
+        },
+        Ember={
+            {{0,-.375,0},{.093,.26,.08},Color3.fromRGB(60,27,22),"Metal"},
+            {{0,-.48,0},{.115,.067,.095},Color3.fromRGB(179,75,27),"Metal"},
+            {{0,-.22,0},{.31,.073,.105},Color3.fromRGB(91,43,32),"Metal"},
+            {{0,.065,0},{.15,.56,.065},Color3.fromRGB(107,33,24),"Metal"},
+            {{-.074,.06,.037},{.036,.49,.023},Color3.fromRGB(255,118,39),"Neon",-5},
+            {{.074,.095,.037},{.034,.51,.023},Color3.fromRGB(255,187,68),"Neon",6},
+            {{0,.34,0},{.135,.19,.063},Color3.fromRGB(130,38,25),"Metal",-11},
+            {{.018,.445,0},{.085,.10,.045},Color3.fromRGB(255,164,50),"Neon",-26},
+            {{0,.14,.045},{.032,.22,.02},Color3.fromRGB(255,213,101),"Neon",-9},
+        },
+        ["Void Fang"]={
+            {{0,-.375,0},{.09,.255,.07},Color3.fromRGB(25,28,40),"Metal"},
+            {{0,-.48,0},{.115,.065,.09},Color3.fromRGB(98,118,155),"Metal",45},
+            {{-.02,-.22,0},{.29,.061,.09},Color3.fromRGB(35,42,66),"Metal",-12},
+            {{-.04,.035,0},{.16,.47,.075},Color3.fromRGB(35,42,66),"Metal",-15},
+            {{.075,.30,0},{.155,.28,.072},Color3.fromRGB(49,58,87),"Metal",-29},
+            {{.15,.445,0},{.095,.092,.055},Color3.fromRGB(99,216,218),"Neon",45},
+            {{-.095,.035,.043},{.026,.38,.018},Color3.fromRGB(70,212,214),"Neon",-15},
+            {{.024,.30,.043},{.024,.23,.018},Color3.fromRGB(94,235,219),"Neon",-29},
+            {{-.13,-.19,0},{.055,.16,.09},Color3.fromRGB(110,153,190),"Metal",-30},
+        },
+        Solar={
+            {{0,-.38,0},{.07,.26,.075},Color3.fromRGB(48,43,32),"SmoothPlastic"},
+            {{0,-.48,0},{.106,.075,.105},Color3.fromRGB(240,186,61),"Metal",45},
+            {{0,-.22,0},{.35,.055,.10},Color3.fromRGB(197,132,34),"Metal"},
+            {{-.15,-.185,0},{.06,.105,.10},Color3.fromRGB(244,202,99),"Metal",-30},
+            {{.15,-.185,0},{.06,.105,.10},Color3.fromRGB(244,202,99),"Metal",30},
+            {{0,.09,0},{.135,.58,.055},Color3.fromRGB(217,180,77),"Metal"},
+            {{0,.11,.033},{.043,.55,.013},Color3.fromRGB(255,241,172),"Neon"},
+            {{0,.401,0},{.105,.105,.052},Color3.fromRGB(252,223,131),"Metal",45},
+            {{0,-.22,.057},{.065,.065,.02},Color3.fromRGB(255,247,205),"Neon",45},
+        },
     }
     local function rememberProperty(object,key,value)
         local state=appearanceSaved[object]
@@ -2042,7 +2109,7 @@ do
         if cosmeticModel then cosmeticModel:Destroy() end
         cosmeticModel,cosmeticStyle,cosmeticCamera,cosmeticSource,skinAnchor=nil,nil,nil,nil,nil
         skinUp,skinBack=nil,nil
-        shine=nil;table.clear(skinPieces)
+        shine,shine2=nil,nil;table.clear(skinPieces)
     end
     local function clearGlint()
         if glint then glint:Destroy();glint=nil end
@@ -2060,6 +2127,8 @@ do
             skinPieces[#skinPieces+1]={part=part,offset=Vector3.new(table.unpack(def[1])),size=Vector3.new(table.unpack(def[2])),roll=math.rad(def[5] or 0)}
         end
         shine=make("Part",cosmeticModel,{Name="GlintBand",Anchored=true,CanCollide=false,CanQuery=false,CanTouch=false,
+            CastShadow=false,Material=Enum.Material.Neon,Transparency=1,Size=Vector3.new(.01,.01,.01)})
+        shine2=make("Part",cosmeticModel,{Name="GlintBand2",Anchored=true,CanCollide=false,CanQuery=false,CanTouch=false,
             CastShadow=false,Material=Enum.Material.Neon,Transparency=1,Size=Vector3.new(.01,.01,.01)})
     end
     local function swordFrame(parts,camera)
@@ -2100,7 +2169,10 @@ do
     end
     local function glintColor(now)
         local speed=settings.glintSpeed=="Slow" and .55 or settings.glintSpeed=="Fast" and 2 or 1
-        local color=settings.glintColor=="Rainbow" and Color3.fromHSV((now*speed*.18)%1,.76,1) or colors[settings.glintColor]
+        local color=colors[settings.glintColor]
+        if settings.glintColor=="Rainbow" then color=Color3.fromHSV((now*speed*.18)%1,.76,1)
+        elseif settings.glintColor=="Aurora" then color=Color3.fromRGB(62,240,194):Lerp(Color3.fromRGB(129,109,255),.5+.5*math.sin(now*speed*1.7))
+        elseif settings.glintColor=="Sunset" then color=Color3.fromRGB(255,171,68):Lerp(Color3.fromRGB(238,85,155),.5+.5*math.sin(now*speed*1.7)) end
         return color,speed
     end
     local function drawCosmetics(main,camera)
@@ -2127,13 +2199,20 @@ do
                 if child:IsA("SurfaceGui") then rememberProperty(child,"Enabled",false)
                 elseif child:IsA("Decal") or child:IsA("Texture") then rememberProperty(child,"Transparency",1) end
             end
-            if color then
+            shine.Transparency=1;shine2.Transparency=1
+            if color and settings.glintPattern~="Pulse" then
                 local phase=(now*speed*.8)%1
-                shine.Color=color
-                shine.Size=Vector3.new(style=="Katana" and .09 or .17,.023,.014)*length
-                shine.CFrame=cf*CFrame.new(Vector3.new(0,-.16+phase*.57,.054)*length)*CFrame.Angles(0,0,math.rad(22))
-                shine.Transparency=.14+.26*(1-math.sin(math.pi*phase))
-            else shine.Transparency=1 end
+                local width=style=="Katana" and .09 or .17
+                local function band(part,p,angle,alpha)
+                    part.Color=color
+                    part.Size=Vector3.new(width,.023,.014)*length
+                    part.CFrame=cf*CFrame.new(Vector3.new(0,-.16+p*.57,.054)*length)*CFrame.Angles(0,0,math.rad(angle))
+                    part.Transparency=alpha+.26*(1-math.sin(math.pi*p))
+                end
+                band(shine,phase,22,.14)
+                if settings.glintPattern=="Twin" then band(shine2,(phase+.5)%1,22,.27)
+                elseif settings.glintPattern=="Wave" then band(shine2,1-phase,-22,.27) end
+            end
         else clearSkin() end
         local target=custom and cosmeticModel or main
         if color and (custom or enchanted) then
@@ -2141,7 +2220,8 @@ do
                 clearGlint()
                 glint=make("Highlight",camera,{Name="LucidCustomGlint",DepthMode=Enum.HighlightDepthMode.Occluded})
             end
-            local pulse=.5+.5*math.sin(now*speed*4)
+            local pulse=.5+.5*math.sin(now*speed*(settings.glintPattern=="Pulse" and 3 or 4))
+            if settings.glintPattern=="Wave" then pulse=.5+.25*math.sin(now*speed*3)+.25*math.sin(now*speed*5) end
             glint.Adornee=target;glint.FillColor=color;glint.OutlineColor=color
             glint.FillTransparency=.82-.13*pulse;glint.OutlineTransparency=.85-.17*pulse
             if not custom then
@@ -2848,5 +2928,158 @@ do
     if not ok then warn("[LUCID Jump Particles startup]",err) end
 end
 
-scopeLabel.Text="READY  8.9"
-print("[LUCID 8.9] Core and visuals initialized")
+-- Additional local-only visuals: a screen reticle, measured BPS and self trail.
+do
+    local function initNewVisuals()
+        local reticle=make("Frame",root,{
+            Name="LucidReticle",AnchorPoint=Vector2.new(.5,.5),Position=UDim2.fromScale(.5,.5),
+            Size=UDim2.fromOffset(32,32),BackgroundTransparency=1,Active=false,Visible=false,ZIndex=3,
+        })
+        local function reticlePiece(x,y,w,h)
+            return make("Frame",reticle,{AnchorPoint=Vector2.new(.5,.5),Position=UDim2.new(.5,x,.5,y),
+                Size=UDim2.fromOffset(w,h),BackgroundColor3=palette.accent,BorderSizePixel=0,ZIndex=3,Visible=false})
+        end
+        local dot=reticlePiece(0,0,4,4)
+        round(dot,4)
+        local ring=reticlePiece(0,0,20,20)
+        ring.BackgroundTransparency=1;round(ring,20)
+        local ringStroke=make("UIStroke",ring,{Color=palette.accent,Thickness=1.5})
+        local brackets={reticlePiece(-9,0,6,2),reticlePiece(9,0,6,2),
+            reticlePiece(0,-9,2,6),reticlePiece(0,9,2,6)}
+        local fixedColors={White=Color3.fromRGB(255,255,255),Cyan=Color3.fromRGB(80,240,255),Gold=Color3.fromRGB(255,211,95)}
+        local function updateReticle()
+            local mode=settings.reticle
+            local color=fixedColors[settings.reticleColor] or palette.accent
+            reticle.Visible=mode~="Off"
+            dot.Visible=mode=="Dot";dot.BackgroundColor3=color
+            ring.Visible=mode=="Ring";ringStroke.Color=color
+            for _,piece in ipairs(brackets) do
+                piece.Visible=mode=="Brackets";piece.BackgroundColor3=color
+            end
+        end
+        local speedPanel=make("Frame",root,{
+            Name="LucidSpeedHUD",AnchorPoint=Vector2.new(0,.5),Position=UDim2.fromScale(.025,.16),
+            Size=UDim2.fromOffset(102,36),Active=false,Visible=false,ZIndex=3,
+        })
+        glass(speedPanel,7,.2)
+        local speedValue=label(speedPanel,"--",19,UDim2.fromOffset(9,0),UDim2.fromOffset(62,36),palette.text,Enum.Font.GothamBold)
+        speedValue.ZIndex=3
+        local unit=label(speedPanel,"BPS",10,UDim2.fromOffset(71,0),UDim2.fromOffset(27,36),palette.accent,Enum.Font.GothamMedium)
+        unit.ZIndex=3
+        local lastSpeedPosition,lastSpeedTime,measured=nil,nil,nil
+        local function clearSpeed()
+            lastSpeedPosition,lastSpeedTime,measured=nil,nil,nil
+            speedValue.Text="--"
+        end
+        local function updateSpeed(pos,now)
+            speedPanel.Visible=settings.speedHUD
+            if not settings.speedHUD then clearSpeed();return end
+            if not lastSpeedTime then lastSpeedPosition,lastSpeedTime=pos,now;return end
+            local elapsed=now-lastSpeedTime
+            if elapsed<.20 then return end
+            local delta=pos-lastSpeedPosition
+            lastSpeedPosition,lastSpeedTime=pos,now
+            -- Do not display teleport distances or long paused samples as movement.
+            if elapsed>1 or delta.Magnitude>8 then
+                measured=nil;speedValue.Text="--";return
+            end
+            local actual=Vector3.new(delta.X,0,delta.Z).Magnitude/elapsed
+            measured=measured and measured+(actual-measured)*.55 or actual
+            if actual<.02 and measured<.1 then measured=0 end
+            speedValue.Text=string.format("%.1f",measured)
+        end
+        local folder=make("Folder",workspace,{Name="LucidMotionTrail"})
+        local pool={}
+        local MAX_TRAIL=48
+        local trailMode,lastTrailPosition,lastTrailTime=nil,nil,nil
+        local durations={Short=.35,Normal=.7,Long=1.15}
+        local function clearTrail()
+            lastTrailPosition,lastTrailTime=nil,nil
+            for _,record in ipairs(pool) do
+                record.active=false;record.part.Parent=nil
+            end
+        end
+        local function trailPart()
+            for _,record in ipairs(pool) do if not record.active then return record end end
+            if #pool>=MAX_TRAIL then return nil end
+            local record={active=false,part=make("Part",nil,{
+                Name="LucidTrailSegment",Anchored=true,CanCollide=false,CanQuery=false,CanTouch=false,
+                CastShadow=false,Material=Enum.Material.Neon,
+            })}
+            pool[#pool+1]=record
+            return record
+        end
+        local function updateTrail(pos,now)
+            local mode=settings.motionTrail
+            if mode~=trailMode then clearTrail();trailMode=mode end
+            if mode=="Off" then return end
+            for _,record in ipairs(pool) do
+                if record.active then
+                    local fraction=(now-record.start)/record.duration
+                    if fraction>=1 then
+                        record.active=false;record.part.Parent=nil
+                    else
+                        record.part.Transparency=.18+.82*math.clamp(fraction,0,1)
+                        record.part.Color=palette.accent
+                    end
+                end
+            end
+            if not lastTrailPosition then lastTrailPosition,lastTrailTime=pos,now;return end
+            local offset=pos-lastTrailPosition
+            if offset.Magnitude>4 or now-lastTrailTime>.5 then
+                clearTrail();lastTrailPosition,lastTrailTime=pos,now;return
+            end
+            if now-lastTrailTime<.045 or offset.Magnitude<.10 then return end
+            local from=lastTrailPosition
+            lastTrailPosition,lastTrailTime=pos,now
+            local record=trailPart()
+            if not record then return end
+            local block=M.Config.studsPerBlock
+            local a=(from+Vector3.new(0,.065,0))*block
+            local b=(pos+Vector3.new(0,.065,0))*block
+            local part=record.part
+            if mode=="Dots" then
+                part.Shape=Enum.PartType.Ball;part.Size=Vector3.new(.115,.115,.115)*block
+                part.CFrame=CFrame.new(b)
+            else
+                part.Shape=Enum.PartType.Block;part.Size=Vector3.new(.085,.045,math.max(.02,offset.Magnitude))*block
+                part.CFrame=CFrame.lookAt((a+b)/2,b)
+            end
+            record.active=true;record.start=now;record.duration=durations[settings.trailDuration] or .7
+            part.Color=palette.accent;part.Transparency=.18;part.Parent=folder
+        end
+        local function reset()
+            reticle.Visible=false;speedPanel.Visible=false;clearSpeed();clearTrail()
+        end
+        local warned=false
+        local conn=RunService.RenderStepped:Connect(function()
+            local ok,err=pcall(function()
+                if menuOpen or utility.layoutEditing or not M.Physics.isWorldLoaded()
+                    or M.Camera.isViewDetached() or M.Entities.isLocalSpectating() or M.Entities.isLocalVanished() then
+                    reset();return
+                end
+                updateReticle()
+                local now=time()
+                if settings.speedHUD then updateSpeed(M.Movement.getPosition(),now)
+                else speedPanel.Visible=false;clearSpeed() end
+                if settings.motionTrail~="Off" then updateTrail(M.Movement.getRenderPosition(),now)
+                elseif trailMode~="Off" then clearTrail();trailMode="Off" end
+            end)
+            if not ok then
+                reset()
+                if not warned then warn("[LUCID Motion Visuals]",err);warned=true end
+            else warned=false end
+        end)
+        gui.Destroying:Connect(function()
+            conn:Disconnect()
+            for _,record in ipairs(pool) do record.part:Destroy() end
+            folder:Destroy()
+            reticle:Destroy();speedPanel:Destroy()
+        end)
+    end
+    local ok,err=pcall(initNewVisuals)
+    if not ok then warn("[LUCID Motion Visuals startup]",err) end
+end
+
+scopeLabel.Text="READY  9.0"
+print("[LUCID 9.0] Core and visuals initialized")
