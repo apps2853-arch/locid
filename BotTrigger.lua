@@ -1,6 +1,6 @@
 -- Standalone practice-dummy trigger. Run after the client has initialized.
 -- Practice-only aim and trigger for dummy entities; never selects player entities.
--- v9.1: pulse-only glint, water tint, ambient glow and standalone world fog.
+-- v9.2: collapsible function settings and depth-tested block/world cosmetics.
 local RS = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -164,7 +164,7 @@ local vmPage = make("ScrollingFrame", frame, {
 
 local function createSwitch(parent, rowName, detail, y, height)
     local row = make("TextButton", parent, {
-        Text = "", AutoButtonColor = false, Active = true,
+        Name="Function:"..rowName, Text = "", AutoButtonColor = false, Active = true,
         BackgroundTransparency = 1, BorderSizePixel = 0,
         Position = UDim2.fromOffset(0,y), Size = UDim2.new(1,0,0,height),
     })
@@ -228,6 +228,7 @@ utility.windHint.TextStrokeTransparency=0.3
 utility.windHint.ZIndex=4
 utility.windHint.Visible=false
 utility.layoutButton=plainButton(combatPage,"Move mobile buttons",UDim2.fromOffset(0,313),UDim2.new(1,-5,0,33))
+utility.layoutButton.Name="Option:Move mobile buttons"
 utility.layoutButton.BackgroundTransparency=0.28
 utility.layoutEditing=false
 utility.layoutDone=plainButton(root,"Done",UDim2.fromScale(.5,.08),UDim2.fromOffset(94,35))
@@ -245,15 +246,30 @@ local settings = {
     weather = "Off", shader = "Off", sky = "Default", swing = "Classic",
     swordSkin="Default",glintColor="Off",glintSpeed="Normal",nameTagSize="Compact",
     worldFog="Off",fogColor="Mist",waterStyle="Off",ambientGlow="Off",glowIntensity="Soft",
+    blockOutline=false,outlineColor="Theme",outlineStyle="Pulse",outlineWidth="Normal",
+    landingWave=false,waveColor="Theme",waveSize="Normal",crystalFinish="Off",crystalPulse="Soft",
+    blockSparks=false,sparkColor="Theme",sparkDensity="Normal",jumpDensity="Normal",
+    placeDuration="Normal",scanColor="Theme",dummyColor="Theme",watermarkStyle="FPS",hudSize="Normal",
+    elytraButtonSize="Normal",windButtonSize="Normal",
     esp = false, worldParticles=true, worldParticleDensity="Normal", jumpParticles=false, dummyESP=false, dummyNames=false, placeEffect=true, hand = "Main",
     Main = {x=0,y=0,z=0,size=1,pitch=0,yaw=0,roll=0},
     Offhand = {x=0,y=0,z=0,size=1,pitch=0,yaw=0,roll=0},
 }
+function utility.visualColor(name,now)
+    if name=="Rainbow" then return Color3.fromHSV(((now or time())*.15)%1,.74,1) end
+    if name=="White" then return Color3.fromRGB(248,248,255) end
+    if name=="Cyan" then return Color3.fromRGB(80,230,255) end
+    if name=="Pink" then return Color3.fromRGB(255,111,200) end
+    if name=="Gold" then return Color3.fromRGB(255,206,91) end
+    return palette.accent
+end
 local onWorldSettingsChanged
 local function cycleRow(parent, name, key, values, y, height, changed)
     local row = plainButton(parent, "", UDim2.fromOffset(0,y), UDim2.new(1,0,0,height))
+    row.Name="Option:"..name
     label(row, name, 12, UDim2.fromOffset(2,0), UDim2.new(0.47,0,1,0), palette.text, Enum.Font.GothamMedium)
     local value = label(row, tostring(settings[key]), 11, UDim2.new(0.47,0,0,0), UDim2.new(0.53,-14,1,0), palette.accent)
+    value.Name="OptionValue"
     value.TextXAlignment = Enum.TextXAlignment.Right
     local arrow = label(row, ">", 12, UDim2.new(1,-12,0,0), UDim2.fromOffset(10,height), palette.muted)
     arrow.TextXAlignment = Enum.TextXAlignment.Center
@@ -275,6 +291,14 @@ local function cycleRow(parent, name, key, values, y, height, changed)
     end)
     return value
 end
+local function resizeMobile(key)
+    local button=key=="elytraButtonSize" and utility.mobileElytra or utility.mobileWind
+    local multiplier=({Small=.85,Normal=1,Large=1.2})[settings[key]] or 1
+    button.Size=UDim2.fromOffset(math.round(62*multiplier),math.round(46*multiplier))
+    if utility.applyMobileLayout then task.defer(utility.applyMobileLayout) end
+end
+cycleRow(combatPage,"Elytra button size","elytraButtonSize",{"Small","Normal","Large"},360,27,resizeMobile)
+cycleRow(combatPage,"Wind button size","windButtonSize",{"Small","Normal","Large"},390,27,resizeMobile)
 local function worldChanged(key)
     if onWorldSettingsChanged then return onWorldSettingsChanged(key) end
     settings[key]=key=="sky" and "Default" or "Off"
@@ -309,7 +333,10 @@ do
     addVisualSwitch("Jump particles","jumpParticles","World space",255,38)
     addVisualSwitch("Dummy ESP","dummyESP","Visible practice dummies",296,38)
     addVisualSwitch("Dummy NameTags","dummyNames","Name / health / distance",337,38)
-    addVisualSwitch("Place Effect","placeEffect","Confirmed own block / 0.5s",378,38)
+    addVisualSwitch("Place Effect","placeEffect","Confirmed own block",378,38)
+    addVisualSwitch("Block Outline","blockOutline","Selected terrain block",640,38)
+    addVisualSwitch("Landing Wave","landingWave","Ground ripple on landing",680,38)
+    addVisualSwitch("Block Sparks","blockSparks","Manual block hit particles",720,38)
 end
 cycleRow(visualPage,"NameTag size","nameTagSize",{"Compact","Tiny","Medium"},421,27)
 cycleRow(visualPage,"World Fog","worldFog",{"Off","Light","Dense","Heavy"},452,27,worldChanged)
@@ -317,7 +344,23 @@ cycleRow(visualPage,"Fog color","fogColor",{"Mist","Lavender","Blue","Amber"},48
 cycleRow(visualPage,"Water Style","waterStyle",{"Off","Crystal","Ocean","Amethyst","Mint"},512,27)
 cycleRow(visualPage,"Ambient Glow","ambientGlow",{"Off","Theme","Warm","Ice"},542,27)
 cycleRow(visualPage,"Glow intensity","glowIntensity",{"Soft","Bright"},572,27)
+cycleRow(visualPage,"Outline color","outlineColor",{"Theme","White","Cyan","Pink","Gold","Rainbow"},760,27)
+cycleRow(visualPage,"Outline shader","outlineStyle",{"Pulse","Glass","Gradient","Line"},790,27)
+cycleRow(visualPage,"Line width","outlineWidth",{"Thin","Normal","Thick"},820,27)
+cycleRow(visualPage,"Wave color","waveColor",{"Theme","White","Cyan","Pink","Gold","Rainbow"},850,27)
+cycleRow(visualPage,"Wave size","waveSize",{"Small","Normal","Large"},880,27)
+cycleRow(visualPage,"Crystal finish","crystalFinish",{"Off","Amethyst","Ice","Gold","Rose","Emerald"},910,27)
+cycleRow(visualPage,"Crystal pulse","crystalPulse",{"Static","Soft","Fast"},940,27)
+cycleRow(visualPage,"Spark color","sparkColor",{"Theme","White","Cyan","Pink","Gold","Rainbow"},970,27)
+cycleRow(visualPage,"Spark density","sparkDensity",{"Light","Normal","Dense"},1000,27)
+cycleRow(visualPage,"Jump density","jumpDensity",{"Light","Normal","Dense"},1030,27)
+cycleRow(visualPage,"Place fade","placeDuration",{"Fast","Normal","Slow"},1060,27)
+cycleRow(visualPage,"Scan color","scanColor",{"Theme","White","Cyan","Pink","Gold","Rainbow"},1090,27)
+cycleRow(visualPage,"Dummy box color","dummyColor",{"Theme","White","Cyan","Pink","Gold","Rainbow"},1120,27)
+cycleRow(visualPage,"Watermark detail","watermarkStyle",{"FPS","Logo only"},1150,27)
+cycleRow(visualPage,"HUD size","hudSize",{"Small","Normal","Large"},1180,27,function() if utility.refreshLayout then utility.refreshLayout() end end)
 local visualStatus=label(visualPage,"Initializing visuals...",10,UDim2.fromOffset(2,603),UDim2.new(1,-5,0,31),palette.muted)
+visualStatus.Name="PageStatus"
 visualStatus.TextWrapped=true
 espButton.Activated:Connect(function()
     settings.esp = not settings.esp
@@ -331,7 +374,7 @@ end)
 cycleRow(vmPage, "Swing", "swing", {"Classic","Smooth","Slash","Spin"}, 32, 28)
 local function stepRow(parent, name, key, lo, hi, step, y, decimals)
     local row = make("Frame", parent, {
-        BackgroundTransparency = 1, Position = UDim2.fromOffset(0,y), Size = UDim2.new(1,-6,0,28),
+        Name="Option:"..name, BackgroundTransparency = 1, Position = UDim2.fromOffset(0,y), Size = UDim2.new(1,-6,0,28),
     })
     label(row, name, 12, UDim2.fromOffset(2,0), UDim2.new(0.45,0,1,0), palette.text)
     local minus = plainButton(row, "-", UDim2.new(1,-91,0,2), UDim2.fromOffset(24,24))
@@ -360,6 +403,7 @@ stepRow(vmPage, "Pitch", "pitch", -90, 90, 5, 184, 0)
 stepRow(vmPage, "Yaw", "yaw", -90, 90, 5, 214, 0)
 stepRow(vmPage, "Roll", "roll", -180, 180, 5, 244, 0)
 local resetVM = plainButton(vmPage, "Reset selected hand", UDim2.fromOffset(0,278), UDim2.new(1,-6,0,27))
+resetVM.Name="Option:Reset selected hand"
 resetVM.BackgroundTransparency = 0.35
 resetVM.Activated:Connect(function()
     settings[settings.hand] = {x=0,y=0,z=0,size=1,pitch=0,yaw=0,roll=0}
@@ -369,15 +413,154 @@ end)
 
 local previewSwing
 local previewButton=plainButton(vmPage,"Preview swing",UDim2.fromOffset(0,310),UDim2.new(1,-6,0,29))
+previewButton.Name="Option:Preview swing"
 previewButton.BackgroundColor3=palette.accentDark
 previewButton.BackgroundTransparency=0.25
 cycleRow(vmPage,"Sword skin","swordSkin",{"Default","Prism","Katana","Obsidian","Frostbite","Void Fang","Solar"},344,27)
 cycleRow(vmPage,"Custom glint","glintColor",{"Off","Violet","Cyan","Pink","Gold","Rainbow","Emerald","Crimson","Pearl","Aurora","Sunset"},374,27)
 cycleRow(vmPage,"Glint speed","glintSpeed",{"Normal","Slow","Fast"},404,27)
 local vmStatus=label(vmPage,"Waiting for viewmodel",10,UDim2.fromOffset(2,435),UDim2.new(1,-8,0,20),palette.muted)
+vmStatus.Name="PageStatus"
 previewButton.Activated:Connect(function()
     if previewSwing then previewSwing() end
 end)
+
+-- Compact accordion cards. Each plus is a separate touch target from the
+-- existing function toggle. All real controls retain their original callbacks.
+do
+    local function arrange(page,groups)
+        local controls={}
+        local footer
+        for _,child in ipairs(page:GetChildren()) do
+            if child.Name:sub(1,9)=="Function:" or child.Name:sub(1,7)=="Option:" then
+                controls[child.Name]=child
+            elseif child.Name=="PageStatus" then footer=child
+            elseif child:IsA("Frame") then child:Destroy() end
+        end
+        local cards={}
+        local function reflow()
+            local y=0
+            for _,card in ipairs(cards) do
+                local expanded=card.open
+                card.content.Visible=expanded
+                card.plus.Text=expanded and "-" or "+"
+                card.plus.TextColor3=expanded and palette.accent or palette.muted
+                local height=43+(expanded and card.details+6 or 0)
+                card.frame.Position=UDim2.fromOffset(1,y)
+                card.frame.Size=UDim2.new(1,-5,0,height)
+                y=y+height+5
+            end
+            if footer then
+                footer.Position=UDim2.fromOffset(4,y)
+                footer.Size=UDim2.new(1,-9,0,31)
+                y=y+35
+            end
+            page.CanvasSize=UDim2.fromOffset(0,y+3)
+        end
+        for _,group in ipairs(groups) do
+            local name,optionNames,description=group[1],group[2] or {},group[3]
+            local shell=make("Frame",page,{Name="Card:"..name,BackgroundColor3=palette.surface,
+                BackgroundTransparency=.43,BorderSizePixel=0,ClipsDescendants=true})
+            round(shell,7)
+            local main=controls["Function:"..name]
+            if main then
+                controls["Function:"..name]=nil
+                main.Parent=shell
+                main.Position=UDim2.fromOffset(7,1)
+                main.Size=UDim2.new(1,-46,0,40)
+            end
+            local expand=plainButton(shell,"+",UDim2.new(1,-33,0,7),UDim2.fromOffset(28,29))
+            expand.Name="Expand";expand.BackgroundTransparency=.45;expand.TextSize=17
+            local content=make("Frame",shell,{Name="Settings",Position=UDim2.fromOffset(7,43),
+                Size=UDim2.new(1,-14,0,0),BackgroundTransparency=1,BorderSizePixel=0,Visible=false})
+            local y=0
+            if description then
+                local note=label(content,description,11,UDim2.fromOffset(2,0),UDim2.new(1,-4,0,34),palette.muted)
+                note.TextWrapped=true;note.TextTruncate=Enum.TextTruncate.None
+                y=36
+            end
+            local summary
+            for _,option in ipairs(optionNames) do
+                local key="Option:"..option
+                local row=controls[key]
+                if row then
+                    controls[key]=nil
+                    row.Parent=content
+                    row.Position=UDim2.fromOffset(0,y)
+                    local h=math.max(28,row.Size.Y.Offset)
+                    row.Size=UDim2.new(1,-2,0,h)
+                    y=y+h+3
+                    summary=summary or row:FindFirstChild("OptionValue")
+                end
+            end
+            content.Size=UDim2.new(1,-14,0,y)
+            local card={frame=shell,plus=expand,content=content,details=y,open=false}
+            cards[#cards+1]=card
+            local function toggle()
+                card.open=not card.open
+                reflow()
+            end
+            expand.Activated:Connect(toggle)
+            if not main then
+                local head=plainButton(shell,"",UDim2.fromOffset(7,1),UDim2.new(1,-46,0,40))
+                head.Name="SettingsHeader"
+                label(head,name,13,UDim2.fromOffset(2,3),UDim2.new(1,-5,0,19),palette.text,Enum.Font.GothamMedium)
+                local subtitle=label(head,summary and summary.Text or "Settings",10,UDim2.fromOffset(2,21),
+                    UDim2.new(1,-5,0,15),palette.accent)
+                if summary then
+                    summary:GetPropertyChangedSignal("Text"):Connect(function() subtitle.Text=summary.Text end)
+                end
+                head.Activated:Connect(toggle)
+            end
+        end
+        -- A newly added control can never silently disappear when a group list
+        -- is missing it. Keep remaining controls in a final expandable card.
+        for key,row in pairs(controls) do
+            warn("[LUCID] Ungrouped UI control",key)
+            local shell=make("Frame",page,{Name="Card:"..key,BackgroundTransparency=.43,
+                BackgroundColor3=palette.surface,BorderSizePixel=0,ClipsDescendants=true})
+            round(shell,7)
+            local plus=plainButton(shell,"+",UDim2.new(1,-33,0,7),UDim2.fromOffset(28,29))
+            label(shell,key:match(":(.*)") or key,13,UDim2.fromOffset(8,0),UDim2.new(1,-46,0,43),palette.text)
+            local h=math.max(30,row.Size.Y.Offset)
+            local content=make("Frame",shell,{Position=UDim2.fromOffset(7,43),Size=UDim2.new(1,-14,0,h),BackgroundTransparency=1})
+            row.Parent=content;row.Position=UDim2.fromOffset(0,0);row.Size=UDim2.new(1,-2,0,h)
+            local card={frame=shell,plus=plus,content=content,details=h,open=false}
+            cards[#cards+1]=card
+            plus.Activated:Connect(function() card.open=not card.open;reflow() end)
+        end
+        reflow()
+    end
+    arrange(combatPage,{
+        {"Aim assist",{},"Practice dummies only. Standard aim limits."},
+        {"Trigger",{},"Practice dummies only. Standard attack conditions."},
+        {"Auto Mace",{},"Available in practice; normal item rules."},
+        {"Auto Totem",{},"Practice utility; requires the item."},
+        {"Auto Potion",{},"Practice utility; requires matching potions."},
+        {"Elytra Swap",{"Elytra button size"},"Mobile button. Requires equipment in inventory."},
+        {"Wind Charge",{"Wind button size"},"First tap selects; next tap uses when looking down."},
+        {"Mobile buttons",{"Move mobile buttons"}},
+    })
+    arrange(visualPage,{
+        {"Block Outline",{"Outline color","Outline shader","Line width"}},
+        {"World Particles",{"Particle density"}},
+        {"Atmosphere",{"Atmosphere"}},{"Shaders",{"Shaders"}},{"Sky",{"Sky"}},
+        {"World Fog",{"World Fog","Fog color"}},{"Water Style",{"Water Style"}},
+        {"Ambient Glow",{"Ambient Glow","Glow intensity"}},
+        {"Landing Wave",{"Wave color","Wave size"}},
+        {"Crystal finish",{"Crystal finish","Crystal pulse"}},
+        {"Block Sparks",{"Spark color","Spark density"}},
+        {"Jump particles",{"Jump density"}},{"Place Effect",{"Place fade"}},
+        {"Scan ring",{"Scan color"}},{"Dummy ESP",{"Dummy box color"}},
+        {"Dummy NameTags",{"NameTag size"}},{"Watermark",{"Watermark detail"}},{"Target HUD",{"HUD size"}},
+    })
+    arrange(vmPage,{
+        {"ViewModel",{"Edit hand","Offset X","Offset Y","Offset Z","Scale","Pitch","Yaw","Roll","Reset selected hand"}},
+        {"Swing",{"Swing","Preview swing"}},
+        {"Sword skin",{"Sword skin"}},
+        {"Custom glint",{"Custom glint","Glint speed"},"Pulse only"},
+    })
+end
 
 local function openTab(which)
     combatPage.Visible, visualPage.Visible, vmPage.Visible = which == "combat", which == "visual", which == "vm"
@@ -677,7 +860,7 @@ local function updateResponsive()
     local hudScale = math.max(0.55, math.min(1, size.X*0.26/137, size.Y*0.14/44))
     launcherScale.Scale, watermarkScale.Scale = hudScale, hudScale
     watermark.Position = UDim2.new(1,-12,0,13+35*hudScale)
-    targetScale.Scale = math.max(0.45, math.min(1, size.X*0.42/210, size.Y*0.17/69))
+    targetScale.Scale = math.max(0.45, math.min(1, size.X*0.42/210, size.Y*0.17/69))*(settings.hudSize=="Small" and .85 or settings.hudSize=="Large" and 1.12 or 1)
     targetHud.Position = UDim2.fromScale(wide and 0.63 or 0.5,wide and 0.55 or 0.60)
     if utility.applyMobileLayout then utility.applyMobileLayout() end
     clampPosition(frame.Position.X.Scale*size.X, frame.Position.Y.Scale*size.Y)
@@ -690,6 +873,7 @@ local function safeResponsive()
         if not utility.layoutWarned then warn("[LUCID Layout]",err);utility.layoutWarned=true end
     end
 end
+utility.refreshLayout=function() previousViewport=nil;safeResponsive() end
 safeResponsive()
 local menuOk,menuError=pcall(setMenu,true)
 if not menuOk then warn("[LUCID Menu]",menuError) end
@@ -701,7 +885,10 @@ local fpsConnection=RunService.RenderStepped:Connect(function(dt)
     fpsElapsed+=dt
     if fpsElapsed>=0.15 then
         fpsElapsed=0
-        if watermarkOn then markText.Text=string.format("%d fps",math.floor(fpsAverage+0.5)) end
+        if watermarkOn then
+            markText.Visible=settings.watermarkStyle=="FPS"
+            markText.Text=string.format("%d fps",math.floor(fpsAverage+0.5))
+        end
     end
 end)
 gui.Destroying:Connect(function()
@@ -1099,6 +1286,7 @@ for key,spec in pairs({
     Potions={M.SharedFolder,"PotionEffects"}, InventoryRules={M.SharedFolder,"InventoryRules"},
     PvpArea={M.SharedFolder,"PvpArea"}, ArmorSlots={M.SharedFolder,"ArmorSlots"},
     Blocks={M.SharedFolder,"Blocks"},
+    BlockPlacement={M.SharedFolder,"BlockPlacement"}, Build={M.ControllerFolder,"BuildController"},
 }) do
     task.spawn(function()
         local ok,result=pcall(function()
@@ -2448,7 +2636,7 @@ local function renderScan()
         local p1=Vector3.new(center.X+math.cos(b)*radius,y,center.Z+math.sin(b)*radius)
         if scanRadius~=radius then part.Size=Vector3.new(thickness,thickness,length*1.035) end
         local glow=0.5+0.5*math.sin(a-t*2)
-        part.Color=palette.accent:Lerp(Color3.fromRGB(245,239,255),glow*0.65)
+        part.Color=utility.visualColor(settings.scanColor):Lerp(Color3.fromRGB(245,239,255),glow*0.65)
         part.Transparency=0.08+0.15*(1-glow)
         scanCFrames[i]=CFrame.lookAt((p0+p1)*0.5,p1)
     end
@@ -2719,6 +2907,8 @@ do
                 r.billboard.Size=UDim2.fromOffset(math.floor(100*tagScale),math.floor(24*tagScale))
                 r.name.TextSize=math.max(8,math.floor(10*tagScale+.5))
                 r.stats.TextSize=math.max(8,math.floor(9*tagScale+.5))
+                r.outline.Color3=utility.visualColor(settings.dummyColor)
+                r.outline.SurfaceColor3=r.outline.Color3
                 r.outline.Visible=settings.dummyESP
                 r.billboard.Enabled=settings.dummyNames
                 local name
@@ -2778,7 +2968,8 @@ do
                 CFrame=CFrame.new(center)})
             local box=make("BoxHandleAdornment",anchor,{Adornee=anchor,Color3=palette.accent,
                 Size=Vector3.new(block,block,block)*1.045,Transparency=0.48,AlwaysOnTop=true,ZIndex=1})
-            effects[#effects+1]={anchor=anchor,box=box,started=time(),center=center}
+            effects[#effects+1]={anchor=anchor,box=box,started=time(),center=center,
+                duration=settings.placeDuration=="Fast" and .3 or settings.placeDuration=="Slow" and .8 or .5}
         end
         local function readModel(model)
             if not model:IsA("Model") then return end
@@ -2847,7 +3038,7 @@ do
             end
             for i=#effects,1,-1 do
                 local effect=effects[i]
-                local alpha=(now-effect.started)/0.5
+                local alpha=(now-effect.started)/effect.duration
                 if alpha>=1 or not settings.placeEffect or not visibleAndNear(effect.center) then
                     effect.anchor:Destroy();table.remove(effects,i)
                 else
@@ -2875,7 +3066,7 @@ do
     local random=Random.new()
     local MAX_PARTICLES=64
     local function emitBurst(position)
-        local count=10
+        local count=settings.jumpDensity=="Light" and 6 or settings.jumpDensity=="Dense" and 18 or 10
         local block=M.Config.studsPerBlock
         for i=1,count do
             local record
@@ -3075,5 +3266,328 @@ do
     if not ok then warn("[LUCID Ambient Glow startup]",err) end
 end
 
-scopeLabel.Text="READY  9.1"
-print("[LUCID 9.1] Core and visuals initialized")
+-- Targeted block outline. Use only the client's normal block targeting result;
+-- never increase reach or acquire entities. Box surfaces and edges are depth-tested.
+do
+    local function initBlockOutline()
+        local pool={}
+        local folder=make("Folder",workspace,{Name="LucidBlockOutline"})
+        local function hide()
+            for _,r in ipairs(pool) do r.edge.Visible=false;r.fill.Visible=false;r.anchor.Parent=nil end
+        end
+        local function getRecord(i)
+            if pool[i] then return pool[i] end
+            local anchor=make("Part",nil,{Name="OutlineAnchor",Anchored=true,CanCollide=false,
+                CanTouch=false,CanQuery=false,CastShadow=false,Transparency=1,Size=Vector3.new(.1,.1,.1)})
+            local edge=make("SelectionBox",anchor,{Adornee=anchor,LineThickness=.04,
+                Color3=palette.accent,SurfaceTransparency=1,Visible=false})
+            local fill=make("BoxHandleAdornment",anchor,{Adornee=anchor,Size=anchor.Size,
+                Color3=palette.accent,Transparency=.85,AlwaysOnTop=false,Visible=false,ZIndex=0})
+            local r={anchor=anchor,edge=edge,fill=fill};pool[i]=r;return r
+        end
+        local function boxesFor(hit)
+            local blocks=M.BlockPlacement
+            local part=hit.part
+            if not part or not part.Parent then return {} end
+            if blocks.isPlacedPart(part) then
+                local instance=blocks.getBlockInstance(part)
+                local boxes=blocks.getOutlineBoxList(instance)
+                if boxes and #boxes>0 then
+                    local result={}
+                    for i=1,math.min(#boxes,8) do
+                        local b=boxes[i]
+                        result[#result+1]={cf=CFrame.new((b.boxMin+b.boxMax)/2),size=b.boxMax-b.boxMin}
+                    end
+                    return result
+                end
+                local cf,size=blocks.getOutlineBox(instance)
+                return cf and size and {{cf=cf,size=size}} or {}
+            end
+            -- Map terrain may merge many cells into one Roblox part. Outline
+            -- only the cell hit, clipped to that part's actual bounds.
+            local cell=blocks.getClickedCell(hit)
+            if not cell then return {} end
+            local size=M.Config.studsPerBlock
+            local center=blocks.getCellCenter(cell)
+            local half=Vector3.new(size,size,size)*.5
+            local lo,hi=blocks.getPartBounds(part)
+            if not lo or not hi then return {} end
+            local min,max=(center-half):Max(lo),(center+half):Min(hi)
+            local span=max-min
+            if math.min(span.X,span.Y,span.Z)<.005 then return {} end
+            return {{cf=CFrame.new((min+max)/2),size=span}}
+        end
+        local function update()
+            if not settings.blockOutline or menuOpen or not M.Build or not M.BlockPlacement
+                or not M.Physics.isWorldLoaded() or M.Camera.isViewDetached() or M.Inventory.isOpen()
+                or M.Entities.isLocalSpectating() or M.Entities.isLocalVanished() then hide();return end
+            local hit=M.Build.getTargetedBlock()
+            if not hit then hide();return end
+            local boxes=boxesFor(hit)
+            local now=time()
+            local color=utility.visualColor(settings.outlineColor,now)
+            local mode=settings.outlineStyle
+            local pulse=.5+.5*math.sin(now*4)
+            local width=({Thin=.022,Normal=.042,Thick=.065})[settings.outlineWidth] or .042
+            local edgeColor=mode=="Gradient" and color:Lerp(Color3.fromRGB(255,255,255),pulse*.6) or color
+            for i,b in ipairs(boxes) do
+                local r=getRecord(i)
+                local padding=math.max(.018,width*.7)
+                r.anchor.Size=b.size+Vector3.new(padding,padding,padding)
+                r.anchor.CFrame=b.cf
+                r.edge.Color3=edgeColor;r.edge.LineThickness=width;r.edge.Visible=true
+                r.fill.Size=r.anchor.Size+Vector3.new(.006,.006,.006)
+                r.fill.Color3=mode=="Gradient" and color:Lerp(edgeColor,.45) or color
+                r.fill.Transparency=mode=="Pulse" and (.91-.20*pulse) or mode=="Gradient" and (.84-.12*pulse) or .79
+                r.fill.Visible=mode~="Line"
+                if not r.anchor.Parent then r.anchor.Parent=folder end
+            end
+            for i=#boxes+1,#pool do
+                local r=pool[i];r.anchor.Parent=nil;r.edge.Visible=false;r.fill.Visible=false
+            end
+        end
+        local warned=false
+        local conn=RunService.RenderStepped:Connect(function()
+            local ok,err=pcall(update)
+            if not ok then
+                hide()
+                if not warned then warn("[LUCID Block Outline]",err);warned=true end
+            else warned=false end
+        end)
+        gui.Destroying:Connect(function()
+            conn:Disconnect();for _,r in ipairs(pool) do r.anchor:Destroy() end;folder:Destroy()
+        end)
+    end
+    local ok,err=pcall(initBlockOutline)
+    if not ok then warn("[LUCID Block Outline startup]",err) end
+end
+
+-- Landing Wave: expanding, fading ring at the local player's actual feet.
+-- A fixed pool avoids allocations on each landing; never affects movement.
+do
+    local function initLandingWave()
+        local folder=make("Folder",workspace,{Name="LucidLandingWave"})
+        local rings={}
+        local SEGMENTS=28
+        local ground,previousPosition,airStart=nil,nil,nil
+        local function clear()
+            ground,previousPosition,airStart=nil,nil,nil
+            for _,ring in ipairs(rings) do
+                ring.active=false
+                for _,p in ipairs(ring.parts) do p.Parent=nil end
+            end
+        end
+        local function emit(position,now)
+            local ring
+            for _,r in ipairs(rings) do if not r.active then ring=r;break end end
+            if not ring then
+                if #rings>=2 then return end
+                ring={parts={},frames={}}
+                for i=1,SEGMENTS do
+                    ring.parts[i]=make("Part",nil,{Name="WaveSegment",Anchored=true,CanCollide=false,
+                        CanTouch=false,CanQuery=false,CastShadow=false,Material=Enum.Material.Neon,
+                        Size=Vector3.new(.02,.02,.02),Transparency=1})
+                end
+                rings[#rings+1]=ring
+            end
+            local block=M.Config.studsPerBlock
+            ring.origin=(position+Vector3.new(0,.045,0))*block
+            ring.radius=(({Small=.95,Normal=1.6,Large=2.3})[settings.waveSize] or 1.6)*block
+            ring.started=now;ring.active=true
+            for _,p in ipairs(ring.parts) do p.Parent=folder end
+        end
+        local function update()
+            if not settings.landingWave or menuOpen or not M.Physics.isWorldLoaded()
+                or M.Camera.isViewDetached() or M.Entities.isLocalSpectating() or M.Entities.isLocalVanished() then
+                clear();return
+            end
+            local pos=M.Movement.getPosition()
+            local now=time()
+            if previousPosition and (pos-previousPosition).Magnitude>4 then clear() end
+            local onGround=M.Movement.isOnGround()
+            if ground==true and not onGround then airStart=now
+            elseif ground==false and onGround then
+                if airStart and now-airStart>.13 then emit(pos,now) end
+                airStart=nil
+            end
+            ground=onGround;previousPosition=pos
+            local block=M.Config.studsPerBlock
+            for _,r in ipairs(rings) do
+                if r.active then
+                    local progress=(now-r.started)/.60
+                    if progress>=1 then
+                        r.active=false;for _,p in ipairs(r.parts) do p.Parent=nil end
+                    else
+                        local radius=block*.16+(r.radius-block*.16)*(1-(1-progress)^2)
+                        local length=2*radius*math.sin(math.pi/SEGMENTS)
+                        local thickness=block*.035*(1-.65*progress)
+                        local color=utility.visualColor(settings.waveColor,now)
+                        for i,p in ipairs(r.parts) do
+                            local a=(i-1)/SEGMENTS*math.pi*2
+                            local b=i/SEGMENTS*math.pi*2
+                            local p0=r.origin+Vector3.new(math.cos(a)*radius,0,math.sin(a)*radius)
+                            local p1=r.origin+Vector3.new(math.cos(b)*radius,0,math.sin(b)*radius)
+                            p.Size=Vector3.new(thickness,thickness,length*1.03)
+                            p.Color=color;p.Transparency=.13+.87*progress
+                            r.frames[i]=CFrame.lookAt((p0+p1)*.5,p1)
+                        end
+                        workspace:BulkMoveTo(r.parts,r.frames,Enum.BulkMoveMode.FireCFrameChanged)
+                    end
+                end
+            end
+        end
+        local warned=false
+        local conn=RunService.RenderStepped:Connect(function()
+            local ok,err=pcall(update)
+            if not ok then clear();if not warned then warn("[LUCID Landing Wave]",err);warned=true end
+            else warned=false end
+        end)
+        gui.Destroying:Connect(function()
+            conn:Disconnect();for _,r in ipairs(rings) do for _,p in ipairs(r.parts) do p:Destroy() end end;folder:Destroy()
+        end)
+    end
+    local ok,err=pcall(initLandingWave)
+    if not ok then warn("[LUCID Landing Wave startup]",err) end
+end
+
+-- Crystal Finish recolors the already-rendered crystal surfaces only.
+-- It adds no highlight, through-wall indicator, new entity or combat action.
+do
+    local function initCrystalFinish()
+        local styles={Amethyst=Color3.fromRGB(190,111,255),Ice=Color3.fromRGB(105,225,255),
+            Gold=Color3.fromRGB(255,201,96),Rose=Color3.fromRGB(255,116,169),Emerald=Color3.fromRGB(87,229,151)}
+        local saved={}
+        local lastMode,nextUpdate=nil,0
+        local function restore(object,record)
+            pcall(function() if object[record.key]==record.applied then object[record.key]=record.original end end)
+        end
+        local function clear()
+            for object,record in pairs(saved) do restore(object,record);saved[object]=nil end
+        end
+        local function tint(object,key,color,strength,seen)
+            local current=object[key]
+            local old=saved[object]
+            if not old or current~=old.applied then old={original=current,key=key};saved[object]=old end
+            object[key]=old.original:Lerp(color,strength)
+            old.applied=object[key];seen[object]=true
+        end
+        local function update()
+            local mode=settings.crystalFinish
+            if mode~=lastMode then clear();lastMode=mode;nextUpdate=0 end
+            if not styles[mode] or not M.Physics.isWorldLoaded() then if next(saved) then clear() end;return end
+            local now=time()
+            if now<nextUpdate then return end
+            nextUpdate=now+.10
+            local crystals=workspace:FindFirstChild("Crystals")
+            local camera=workspace.CurrentCamera
+            if not crystals or not camera then clear();return end
+            local color=styles[mode]
+            local speed=settings.crystalPulse=="Fast" and 6 or 2.5
+            local strength=settings.crystalPulse=="Static" and .68 or .53+.25*(.5+.5*math.sin(now*speed))
+            local seen={}
+            local count=0
+            for _,part in ipairs(crystals:GetChildren()) do
+                if count>=96 then break end
+                if part:IsA("BasePart") and (part.Position-camera.CFrame.Position).Magnitude<=M.Config.studsPerBlock*20 then
+                    count=count+1;tint(part,"Color",color,strength,seen)
+                    for _,obj in ipairs(part:GetChildren()) do
+                        if obj:IsA("Texture") or obj:IsA("Decal") then tint(obj,"Color3",color,strength,seen) end
+                    end
+                end
+            end
+            for object,record in pairs(saved) do if not seen[object] then restore(object,record);saved[object]=nil end end
+        end
+        local warned=false
+        local conn=RunService.RenderStepped:Connect(function()
+            local ok,err=pcall(update)
+            if not ok then clear();if not warned then warn("[LUCID Crystal Finish]",err);warned=true end
+            else warned=false end
+        end)
+        gui.Destroying:Connect(function() conn:Disconnect();clear() end)
+    end
+    local ok,err=pcall(initCrystalFinish)
+    if not ok then warn("[LUCID Crystal Finish startup]",err) end
+end
+
+-- Block Sparks observes a native attack-button press and the normal selected
+-- terrain block, then emits cosmetic fragments. It sends no attack/use request.
+do
+    local function initBlockSparks()
+        local folder=make("Folder",workspace,{Name="LucidBlockSparks"})
+        local pool={}
+        local rng=Random.new()
+        local nextBurst=0
+        local function clear()
+            for _,r in ipairs(pool) do r.active=false;r.part.Parent=nil end
+        end
+        local function getParticle()
+            for _,r in ipairs(pool) do if not r.active then return r end end
+            if #pool>=48 then return nil end
+            local part=make("Part",nil,{Name="BlockSpark",Anchored=true,CanCollide=false,CanQuery=false,
+                CanTouch=false,CastShadow=false,Material=Enum.Material.Neon,Size=Vector3.new(.02,.02,.02)})
+            local r={part=part};pool[#pool+1]=r;return r
+        end
+        local function burst()
+            if not settings.blockSparks or menuOpen or not M.Build or not M.Physics.isWorldLoaded()
+                or M.Camera.isViewDetached() or M.Inventory.isOpen() or M.Entities.isLocalSpectating()
+                or M.Entities.isLocalVanished() or time()<nextBurst then return end
+            local hit=M.Build.getTargetedBlock()
+            if not hit or not hit.part or not hit.part.Parent or hit.normal.Magnitude<.001 then return end
+            local now=time()
+            nextBurst=now+.09
+            local block=M.Config.studsPerBlock
+            local count=({Light=5,Normal=9,Dense=15})[settings.sparkDensity] or 9
+            local normal=hit.normal.Unit
+            for i=1,count do
+                local r=getParticle()
+                if not r then break end
+                local random=Vector3.new(rng:NextNumber(-1,1),rng:NextNumber(-1,1),rng:NextNumber(-1,1))
+                r.position=(hit.position+normal*.05+random*.035)*block
+                r.velocity=(normal*rng:NextNumber(.6,1.7)+random*.85+Vector3.new(0,.5,0))*block
+                r.start=now;r.duration=rng:NextNumber(.25,.48);r.size=rng:NextNumber(.028,.065)*block;r.active=true
+                r.part.Color=utility.visualColor(settings.sparkColor,now):Lerp(hit.part.Color,.3)
+                r.part.CFrame=CFrame.new(r.position);r.part.Size=Vector3.new(r.size,r.size,r.size)
+                r.part.Transparency=.08;r.part.Parent=folder
+            end
+        end
+        local disconnect=M.Keybind.onActionPressed("attack",function()
+            local ok,err=pcall(burst)
+            if not ok then warn("[LUCID Block Sparks]",err) end
+        end)
+        local function update(dt)
+            if not settings.blockSparks or menuOpen or not M.Physics.isWorldLoaded() or M.Camera.isViewDetached()
+                or M.Entities.isLocalSpectating() or M.Entities.isLocalVanished() then clear();return end
+            local now=time()
+            local step=math.min(dt,.1)
+            for _,r in ipairs(pool) do
+                if r.active then
+                    local f=(now-r.start)/r.duration
+                    if f>=1 then r.active=false;r.part.Parent=nil
+                    else
+                        r.velocity=r.velocity-Vector3.new(0,M.Config.studsPerBlock*3*step,0)
+                        r.position=r.position+r.velocity*step
+                        local size=r.size*(1-.65*f)
+                        r.part.Size=Vector3.new(size,size,size)
+                        r.part.CFrame=CFrame.new(r.position)*CFrame.Angles(f*4,f*3,0)
+                        r.part.Transparency=.08+.92*f
+                    end
+                end
+            end
+        end
+        local warned=false
+        local conn=RunService.RenderStepped:Connect(function(dt)
+            local ok,err=pcall(update,dt)
+            if not ok then clear();if not warned then warn("[LUCID Block Sparks render]",err);warned=true end
+            else warned=false end
+        end)
+        gui.Destroying:Connect(function()
+            if type(disconnect)=="function" then disconnect() end
+            conn:Disconnect();for _,r in ipairs(pool) do r.part:Destroy() end;folder:Destroy()
+        end)
+    end
+    local ok,err=pcall(initBlockSparks)
+    if not ok then warn("[LUCID Block Sparks startup]",err) end
+end
+
+scopeLabel.Text="READY  9.2"
+print("[LUCID 9.2] Core and visuals initialized")
