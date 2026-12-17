@@ -1,13 +1,20 @@
 -- Standalone practice-dummy trigger. Run after the client has initialized.
 -- Practice-only aim and trigger for dummy entities; never selects player entities.
--- v8.8: passive shared-practice guide; isolated automation remains restricted.
+-- v8.9: original local sword skins, glint, compact labels and movable mobile controls.
 local RS = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 
 local playerGui = Players.LocalPlayer:WaitForChild("PlayerGui")
 local old = playerGui:FindFirstChild("DummyTriggerPanel")
-if old then old:Destroy() end
+local savedMobileLayout={}
+if old then
+    for _,key in ipairs({"Launcher","Elytra","Wind"}) do
+        local value=old:GetAttribute("LucidPosition"..key)
+        if typeof(value)=="Vector2" then savedMobileLayout[key]=value end
+    end
+    old:Destroy()
+end
 
 local Lighting = game:GetService("Lighting")
 local TweenService = game:GetService("TweenService")
@@ -139,18 +146,18 @@ vmMark.Parent = vmTab
 
 local combatPage = make("ScrollingFrame", frame, {
     BackgroundTransparency = 1, BorderSizePixel=0, Position = UDim2.fromOffset(93,41),
-    Size = UDim2.fromOffset(261,220), CanvasSize = UDim2.fromOffset(0,496),
+    Size = UDim2.fromOffset(261,220), CanvasSize = UDim2.fromOffset(0,355),
     ScrollBarThickness=2, ScrollBarImageColor3=palette.muted, ScrollingDirection=Enum.ScrollingDirection.Y,
 })
 local visualPage = make("ScrollingFrame", frame, {
     BackgroundTransparency=1,BorderSizePixel=0,Position=UDim2.fromOffset(93,41),Size=UDim2.fromOffset(261,220),Visible=false,
-    CanvasSize=UDim2.fromOffset(0,458),ScrollBarThickness=2,ScrollBarImageColor3=palette.muted,
+    CanvasSize=UDim2.fromOffset(0,488),ScrollBarThickness=2,ScrollBarImageColor3=palette.muted,
     ScrollingDirection=Enum.ScrollingDirection.Y,
 })
 
 local vmPage = make("ScrollingFrame", frame, {
     BackgroundTransparency = 1, BorderSizePixel = 0, Position = UDim2.fromOffset(93,41),
-    Size = UDim2.fromOffset(261,220), CanvasSize = UDim2.fromOffset(0,370),
+    Size = UDim2.fromOffset(261,220), CanvasSize = UDim2.fromOffset(0,458),
     ScrollBarThickness = 2, ScrollBarImageColor3 = palette.muted, Visible = false,
     ScrollingDirection = Enum.ScrollingDirection.Y,
 })
@@ -196,20 +203,7 @@ utility.totemButton, utility.totemStatus, utility.paintTotem = createSwitch(comb
 hairline(combatPage, UDim2.fromOffset(2,176), UDim2.new(1,-4,0,1))
 utility.potionButton, utility.potionStatus, utility.paintPotion = createSwitch(combatPage, "Auto Potion", "Disabled", 178, 40)
 hairline(combatPage, UDim2.fromOffset(2,220), UDim2.new(1,-4,0,1))
-utility.spearButton, utility.spearStatus, utility.paintSpear = createSwitch(combatPage, "Auto Spear", "Disabled", 222, 42)
-utility.spearEnabled=false
-utility.mobileSpear=plainButton(root,"SPEAR",UDim2.fromScale(0.79,0.31),UDim2.fromOffset(62,46))
-utility.mobileSpear.AnchorPoint=Vector2.new(0.5,0.5)
-utility.mobileSpear.TextSize=12
-utility.mobileSpear.Visible=false
-utility.mobileSpear.ZIndex=4
-glass(utility.mobileSpear,9,0.13)
-utility.spearHint=label(utility.mobileSpear,"",9,UDim2.new(0.5,-70,1,5),UDim2.fromOffset(140,18),palette.text,Enum.Font.GothamMedium)
-utility.spearHint.TextXAlignment=Enum.TextXAlignment.Center
-utility.spearHint.TextStrokeTransparency=0.35
-utility.spearHint.ZIndex=4
-utility.spearHint.Visible=false
-utility.elytraButton,utility.elytraStatus,utility.paintElytra=createSwitch(combatPage,"Elytra Swap","Mobile / disabled",268,42)
+utility.elytraButton,utility.elytraStatus,utility.paintElytra=createSwitch(combatPage,"Elytra Swap","Mobile / disabled",222,42)
 utility.elytraEnabled=false
 utility.mobileElytra=plainButton(root,"ELYTRA",UDim2.fromScale(0.79,0.43),UDim2.fromOffset(62,46))
 utility.mobileElytra.AnchorPoint=Vector2.new(0.5,0.5)
@@ -221,32 +215,35 @@ utility.elytraHint.TextXAlignment=Enum.TextXAlignment.Center
 utility.elytraHint.TextStrokeTransparency=0.3
 utility.elytraHint.ZIndex=4
 utility.elytraHint.Visible=false
--- One mode at a time; each activation runs one isolated practice sequence.
-utility.buildRows={}
-for i,entry in ipairs({{"web","Auto Web"},{"crystal","Crystal Drill"},{"anchor","Anchor Drill"}}) do
-    local row,info,paint=createSwitch(combatPage,entry[2],"Disabled",314+(i-1)*44,42)
-    utility.buildRows[entry[1]]={button=row,status=info,paint=paint}
-end
-utility.anchorCharges=1
-utility.chargeChoice=plainButton(combatPage,"Anchor charges: 1",UDim2.fromOffset(0,449),UDim2.new(1,-5,0,32))
-utility.chargeChoice.Activated:Connect(function()
-    utility.anchorCharges=3-utility.anchorCharges
-    utility.chargeChoice.Text="Anchor charges: "..utility.anchorCharges
-end)
-utility.buildEnabled=false
-utility.buildButton=plainButton(root,"DRILL",UDim2.fromScale(0.79,0.55),UDim2.fromOffset(62,46))
-utility.buildButton.AnchorPoint=Vector2.new(0.5,0.5)
-utility.buildButton.Visible=false
-utility.buildButton.ZIndex=4
-glass(utility.buildButton,9,0.13)
-utility.buildHint=label(utility.buildButton,"",9,UDim2.new(0.5,-95,1,5),UDim2.fromOffset(190,20),palette.text,Enum.Font.GothamMedium)
-utility.buildHint.TextXAlignment=Enum.TextXAlignment.Center
-utility.buildHint.TextStrokeTransparency=0.3
-utility.buildHint.ZIndex=4
-utility.buildHint.Visible=false
+utility.windButton,utility.windStatus,utility.paintWind=createSwitch(combatPage,"Wind Charge","Mobile / disabled",266,42)
+utility.windEnabled=false
+utility.mobileWind=plainButton(root,"WIND",UDim2.fromScale(0.79,0.31),UDim2.fromOffset(62,46))
+utility.mobileWind.AnchorPoint=Vector2.new(0.5,0.5)
+utility.mobileWind.Visible=false
+utility.mobileWind.ZIndex=4
+glass(utility.mobileWind,9,0.13)
+utility.windHint=label(utility.mobileWind,"",9,UDim2.new(0.5,-85,1,5),UDim2.fromOffset(170,20),palette.text,Enum.Font.GothamMedium)
+utility.windHint.TextXAlignment=Enum.TextXAlignment.Center
+utility.windHint.TextStrokeTransparency=0.3
+utility.windHint.ZIndex=4
+utility.windHint.Visible=false
+utility.layoutButton=plainButton(combatPage,"Move mobile buttons",UDim2.fromOffset(0,313),UDim2.new(1,-5,0,33))
+utility.layoutButton.BackgroundTransparency=0.28
+utility.layoutEditing=false
+utility.layoutDone=plainButton(root,"Done",UDim2.fromScale(.5,.08),UDim2.fromOffset(94,35))
+utility.layoutDone.AnchorPoint=Vector2.new(.5,.5)
+utility.layoutDone.Visible=false
+utility.layoutDone.ZIndex=15
+glass(utility.layoutDone,8,0.08)
+utility.layoutReset=plainButton(root,"Reset positions",UDim2.fromScale(.5,.16),UDim2.fromOffset(120,30))
+utility.layoutReset.AnchorPoint=Vector2.new(.5,.5)
+utility.layoutReset.Visible=false
+utility.layoutReset.ZIndex=15
+glass(utility.layoutReset,7,0.15)
 
 local settings = {
     weather = "Off", shader = "Off", sky = "Default", swing = "Classic",
+    swordSkin="Default",glintColor="Off",glintSpeed="Normal",nameTagSize="Compact",
     esp = false, worldParticles=true, worldParticleDensity="Normal", jumpParticles=false, dummyESP=false, dummyNames=false, placeEffect=true, hand = "Main",
     Main = {x=0,y=0,z=0,size=1,pitch=0,yaw=0,roll=0},
     Offhand = {x=0,y=0,z=0,size=1,pitch=0,yaw=0,roll=0},
@@ -313,7 +310,8 @@ do
     addVisualSwitch("Dummy NameTags","dummyNames","Name / health / distance",337,38)
     addVisualSwitch("Place Effect","placeEffect","Confirmed own block / 0.5s",378,38)
 end
-local visualStatus=label(visualPage,"Initializing visuals...",10,UDim2.fromOffset(2,422),UDim2.new(1,-5,0,31),palette.muted)
+cycleRow(visualPage,"NameTag size","nameTagSize",{"Compact","Tiny","Medium"},421,27)
+local visualStatus=label(visualPage,"Initializing visuals...",10,UDim2.fromOffset(2,452),UDim2.new(1,-5,0,31),palette.muted)
 visualStatus.TextWrapped=true
 espButton.Activated:Connect(function()
     settings.esp = not settings.esp
@@ -367,7 +365,10 @@ local previewSwing
 local previewButton=plainButton(vmPage,"Preview swing",UDim2.fromOffset(0,310),UDim2.new(1,-6,0,29))
 previewButton.BackgroundColor3=palette.accentDark
 previewButton.BackgroundTransparency=0.25
-local vmStatus=label(vmPage,"Waiting for viewmodel",10,UDim2.fromOffset(2,344),UDim2.new(1,-8,0,20),palette.muted)
+cycleRow(vmPage,"Sword skin","swordSkin",{"Default","Prism","Katana","Obsidian"},344,27)
+cycleRow(vmPage,"Custom glint","glintColor",{"Off","Violet","Cyan","Pink","Gold","Rainbow"},374,27)
+cycleRow(vmPage,"Glint speed","glintSpeed",{"Normal","Slow","Fast"},404,27)
+local vmStatus=label(vmPage,"Waiting for viewmodel",10,UDim2.fromOffset(2,435),UDim2.new(1,-8,0,20),palette.muted)
 previewButton.Activated:Connect(function()
     if previewSwing then previewSwing() end
 end)
@@ -515,9 +516,8 @@ local blurTween
 local function setMenu(value)
     menuOpen = value
     frame.Visible = value
-    utility.mobileSpear.Visible = utility.spearEnabled and not value
-    utility.mobileElytra.Visible=utility.elytraEnabled and UserInputService.TouchEnabled and not value
-    utility.buildButton.Visible=utility.buildEnabled and not value
+    utility.mobileElytra.Visible=UserInputService.TouchEnabled and (utility.layoutEditing or (utility.elytraEnabled and not value))
+    utility.mobileWind.Visible=UserInputService.TouchEnabled and (utility.layoutEditing or (utility.windEnabled and not value))
     targetHud.Visible = false
     launchIcon.Text = value and "x" or "L"
     if blur then
@@ -533,7 +533,95 @@ local function setMenu(value)
     end
 end
 close.Activated:Connect(function() setMenu(false) end)
-launcher.Activated:Connect(function() setMenu(not menuOpen) end)
+launcher.Activated:Connect(function() if not utility.layoutEditing then setMenu(not menuOpen) end end)
+
+-- Explicit edit mode prevents dragging a mobile control from also activating it.
+do
+    local controls={Launcher=launcher,Elytra=utility.mobileElytra,Wind=utility.mobileWind}
+    local overlays={}
+    local activeDrag=nil
+    for _,button in pairs(controls) do button.AnchorPoint=Vector2.new(.5,.5) end
+    local function defaultPosition(key,bounds,button)
+        local wide=bounds.X>bounds.Y
+        if key=="Launcher" then return Vector2.new(1-(12+button.AbsoluteSize.X/2)/bounds.X,(13+button.AbsoluteSize.Y/2)/bounds.Y) end
+        return Vector2.new(wide and .79 or .83,key=="Wind" and (wide and .31 or .25) or (wide and .46 or .41))
+    end
+    local function clampButton(button,point)
+        local bounds=root.AbsoluteSize
+        if bounds.X<=0 or bounds.Y<=0 then return end
+        local halfX=math.min(.5,(button.AbsoluteSize.X/2+4)/bounds.X)
+        local halfY=math.min(.5,(button.AbsoluteSize.Y/2+4)/bounds.Y)
+        return Vector2.new(math.clamp(point.X,halfX,1-halfX),math.clamp(point.Y,halfY,1-halfY))
+    end
+    utility.applyMobileLayout=function()
+        local bounds=root.AbsoluteSize
+        if bounds.X<=0 or bounds.Y<=0 then return end
+        for key,button in pairs(controls) do
+            local point=clampButton(button,savedMobileLayout[key] or defaultPosition(key,bounds,button))
+            if point then button.Position=UDim2.fromScale(point.X,point.Y) end
+        end
+    end
+    for key,button in pairs(controls) do
+        local name=key=="Launcher" and "L" or string.upper(key)
+        local overlay=plainButton(button,name,UDim2.fromScale(0,0),UDim2.fromScale(1,1))
+        overlay.ZIndex=20;overlay.Visible=false;overlay.Active=true
+        overlay.BackgroundColor3=palette.accentDark;overlay.BackgroundTransparency=.05
+        overlay.TextSize=key=="Launcher" and 13 or 11
+        overlays[key]=overlay
+        -- Stable capture of each control's own position.
+        local controlKey,controlButton=key,button
+        overlay.InputBegan:Connect(function(input)
+            if not utility.layoutEditing or activeDrag then return end
+            if input.UserInputType~=Enum.UserInputType.Touch and input.UserInputType~=Enum.UserInputType.MouseButton1 then return end
+            activeDrag={key=controlKey,button=controlButton,input=input,
+                start=Vector2.new(input.Position.X,input.Position.Y),
+                origin=controlButton.AbsolutePosition-root.AbsolutePosition+controlButton.AbsoluteSize/2}
+        end)
+        if savedMobileLayout[key] then gui:SetAttribute("LucidPosition"..key,savedMobileLayout[key]) end
+    end
+    local move=UserInputService.InputChanged:Connect(function(input)
+        local d=activeDrag
+        if not d or not utility.layoutEditing then return end
+        if d.input.UserInputType==Enum.UserInputType.Touch then
+            if input~=d.input then return end
+        elseif input.UserInputType~=Enum.UserInputType.MouseMovement then return end
+        local bounds=root.AbsoluteSize
+        if bounds.X<=0 or bounds.Y<=0 then return end
+        local p=d.origin+Vector2.new(input.Position.X,input.Position.Y)-d.start
+        local point=clampButton(d.button,Vector2.new(p.X/bounds.X,p.Y/bounds.Y))
+        if point then
+            savedMobileLayout[d.key]=point
+            d.button.Position=UDim2.fromScale(point.X,point.Y)
+            gui:SetAttribute("LucidPosition"..d.key,point)
+        end
+    end)
+    local ended=UserInputService.InputEnded:Connect(function(input)
+        if activeDrag and input==activeDrag.input then activeDrag=nil end
+    end)
+    local function setEditing(value)
+        utility.layoutEditing=value
+        activeDrag=nil
+        for _,overlay in pairs(overlays) do overlay.Visible=value end
+        utility.layoutDone.Visible=value
+        utility.layoutReset.Visible=value
+        utility.windHint.Visible=false
+        utility.elytraHint.Visible=false
+        setMenu(not value)
+        utility.applyMobileLayout()
+    end
+    utility.layoutButton.Activated:Connect(function()
+        if not UserInputService.TouchEnabled then utility.layoutButton.Text="Mobile only";return end
+        if utility.busy then return end
+        setEditing(true)
+    end)
+    utility.layoutDone.Activated:Connect(function() setEditing(false) end)
+    utility.layoutReset.Activated:Connect(function()
+        activeDrag=nil
+        for key in pairs(controls) do savedMobileLayout[key]=nil;gui:SetAttribute("LucidPosition"..key,nil) end
+        utility.applyMobileLayout()
+    end)
+    gui.Destroying:Connect(function() move:Disconnect();ended:Disconnect();activeDrag=nil end)
+end
 
 -- Drag only from the header, never from a combat toggle or game area.
 local dragZone = make("Frame", frame, {
@@ -585,8 +673,7 @@ local function updateResponsive()
     watermark.Position = UDim2.new(1,-12,0,13+35*hudScale)
     targetScale.Scale = math.max(0.45, math.min(1, size.X*0.42/210, size.Y*0.17/69))
     targetHud.Position = UDim2.fromScale(wide and 0.63 or 0.5,wide and 0.55 or 0.60)
-    utility.mobileSpear.Position = UDim2.fromScale(wide and 0.79 or 0.83,wide and 0.31 or 0.25)
-    utility.mobileElytra.Position=UDim2.fromScale(wide and 0.79 or 0.83,wide and 0.46 or 0.41)
+    if utility.applyMobileLayout then utility.applyMobileLayout() end
     clampPosition(frame.Position.X.Scale*size.X, frame.Position.Y.Scale*size.Y)
 end
 gui.Parent = playerGui
@@ -933,7 +1020,7 @@ if not ok then
     utility.maceStatus.Text = "Module error"
     utility.totemStatus.Text = "Module error"
     utility.potionStatus.Text = "Module error"
-    utility.spearStatus.Text = "Module error"
+    utility.windStatus.Text = "Module error"
     utility.elytraStatus.Text = "Module error"
     warn("[DummyTrigger]", modules)
     return
@@ -948,9 +1035,6 @@ for key,spec in pairs({
     Cooldowns={M.ControllerFolder,"ItemCooldowns"}, Effects={M.ControllerFolder,"ActiveEffects"},
     Potions={M.SharedFolder,"PotionEffects"}, InventoryRules={M.SharedFolder,"InventoryRules"},
     PvpArea={M.SharedFolder,"PvpArea"}, ArmorSlots={M.SharedFolder,"ArmorSlots"},
-    Placement={M.SharedFolder,"BlockPlacement"}, Build={M.ControllerFolder,"BuildController"},
-    CrystalRules={M.SharedFolder,"CrystalRules"}, CrystalRenderer={M.ControllerFolder,"CrystalRenderer"},
-    Anchors={M.SharedFolder,"RespawnAnchors"}, RayMath={M.SharedFolder,"RayMath"},
 }) do
     task.spawn(function()
         local ok,result=pcall(function()
@@ -1047,7 +1131,7 @@ end)
 
 local function aimTick(dt)
     lastAimTarget = nil
-    if utility.busy or menuOpen or M.Inventory.isOpen() then return "Paused" end
+    if utility.busy or menuOpen or utility.layoutEditing or M.Inventory.isOpen() then return "Paused" end
     if not M.Physics.isWorldLoaded() or M.Camera.isViewDetached()
         or M.Entities.isLocalSpectating() or M.Entities.isLocalVanished()
         or M.MouseLock.isFree() then
@@ -1111,7 +1195,7 @@ end)
 setEnabled(false)
 
 local function tick(maceMode)
-    if utility.busy or menuOpen or M.Inventory.isOpen() or M.MouseLock.isFree()
+    if utility.busy or menuOpen or utility.layoutEditing or M.Inventory.isOpen() or M.MouseLock.isFree()
         or M.Keybind.isInputBlocked() then return "Paused" end
     if not M.Physics.isWorldLoaded() or M.Camera.isViewDetached()
         or M.Entities.isLocalSpectating() or M.Entities.isLocalVanished() then
@@ -1213,7 +1297,6 @@ do
     local nextTotem,nextPotion=0,0
     local retryEffect={speed=0,strength=0}
     local transaction=nil
-    local spearTransaction=nil
     local potionSetter=nil
     local nativeSwap=nil
     local lastPracticeCheck,practicePresent=-math.huge,false
@@ -1277,7 +1360,7 @@ do
         return practicePresent
     end
     local function available()
-        return not menuOpen and M.Physics.isWorldLoaded() and not M.Camera.isViewDetached()
+        return not menuOpen and not utility.layoutEditing and M.Physics.isWorldLoaded() and not M.Camera.isViewDetached()
             and not M.Entities.isLocalSpectating() and not M.Entities.isLocalVanished()
             and isPractice() and UserInputService:GetFocusedTextBox()==nil
     end
@@ -1285,615 +1368,6 @@ do
         return available() and not M.Inventory.isOpen() and not M.MouseLock.isFree()
             and not M.Keybind.isInputBlocked()
     end
-    -- Spear uses its normal keybind/override. Shared practice servers may
-    -- contain other players far away; do not reject the entire entity list.
-    -- Still require a nearby practice dummy and refuse when another entity
-    -- could be touched by the spear (generous margin, no packet changes).
-    local function spearReadyReason()
-        if menuOpen then return "Close LUCID menu" end
-        if not M.Physics.isWorldLoaded() then return "World loading" end
-        if M.Camera.isViewDetached() or M.Entities.isLocalSpectating() or M.Entities.isLocalVanished() then
-            return "Camera unavailable"
-        end
-        if M.Inventory.isOpen() then return "Close inventory" end
-        if UserInputService:GetFocusedTextBox()~=nil or M.Keybind.isInputBlocked() then return "Input blocked" end
-        if M.MouseLock.isFree() and not UserInputService.TouchEnabled then return "Close game menu" end
-        local localId=M.Entities.getLocalEntityId()
-        local position=M.Movement.getPosition()
-        local dummy=false
-        for _,e in M.Entities.getEntityViewList_5() do
-            if e.id~=localId and e.player~=Players.LocalPlayer then
-                local isDummy=not e.player and M.Entities.isDummy(e)
-                if typeof(e.position)~="Vector3" then
-                    if e.player or (not isDummy and M.Combat.canFight_5(e)) then return "Entity position unavailable" end
-                else
-                    local distance=(e.position-position).Magnitude
-                    if isDummy and type(e.health)=="number" and e.health>0 and not e.isHidden and not e.isVanished
-                        and not e.isInvisible and distance<=12 then
-                        dummy=true
-                    elseif not isDummy and (e.player or M.Combat.canFight_5(e))
-                        and distance<=7+math.max(0,tonumber(e.scale) or 1) then
-                        return "Other entity too close"
-                    end
-                end
-            end
-        end
-        if not dummy then return "No nearby practice dummy" end
-        return nil
-    end
-    local function spearMessage(message)
-        utility.spearStatus.Text=message
-        utility.spearHint.Text=message
-        utility.spearHint.Visible=utility.spearEnabled
-        utility.spearHintUntil=time()+2.3
-    end
-    local function nativeSpearAction()
-        local keybinds=M.Config.keybinds
-        if type(keybinds)=="table" and type(keybinds.attack)=="table"
-            and type(M.Keybind.pressAction_5)=="function" then return "attack" end
-        return nil
-    end
-    local function spearInfo(stack)
-        local info=stack and M.Items[stack.itemId]
-        local level=info and info.enchantmentLookup and info.enchantmentLookup.lunge
-        if info and info.kind=="spear" and info.spear and type(level)=="number" and level>=1 then
-            return info,level
-        end
-        return nil
-    end
-    local function finishSpear(message)
-        local t=spearTransaction
-        spearTransaction=nil
-        utility.busy=false
-        if t and t.swapped and M.Inventory.getSelectedSlot_5()==t.slot and not M.Inventory.isOpen()
-            and not M.Camera.isViewDetached() then
-            M.Inventory.selectSlot_5(t.original)
-        end
-        utility.mobileSpear.Text="SPEAR"
-        utility.mobileSpear.BackgroundColor3=palette.glass
-        spearMessage(utility.spearEnabled and message or "Disabled")
-    end
-    local function startSpear()
-        if not utility.spearEnabled or menuOpen then return end
-        if utility.busy or spearTransaction then spearMessage("Busy");return end
-        local reason=utilityDependency({"Items","PvpArea"})
-        if reason then spearMessage(reason);return end
-        local attack=nativeSpearAction()
-        if not attack then spearMessage("Attack bind unavailable");return end
-        local practiceReason=spearReadyReason()
-        if practiceReason then spearMessage(practiceReason);return end
-        if M.Keybind.isActionBlocked(attack) or M.Keybind.isActionDown(attack)
-            or M.Keybind.isActionDown("useItem") or M.Movement.isUsingItem()
-            or M.Combat.hasPendingSwing() or M.Powertool.isHoldingPowertool()
-            or not M.PvpArea.canUseWeaponsAt(M.Movement.getPosition()) then
-            spearMessage("Wait for attack");return
-        end
-        local slots=readSlots()
-        if not slots then spearMessage("Hotbar unavailable");return end
-        local original=M.Inventory.getSelectedSlot_5()
-        local bestSlot,bestLevel,bestId=nil,-1,nil
-        for i=1,9 do
-            local stack=slots[i]
-            local info,level=spearInfo(stack)
-            if info and stack.count>0 and (level>bestLevel or level==bestLevel and i==original) then
-                bestSlot,bestLevel,bestId=i,level,stack.itemId
-            end
-        end
-        if not bestSlot then spearMessage("Lunge spear in hotbar needed");return end
-        spearTransaction={original=original,slot=bestSlot,id=bestId,attack=attack,swapped=bestSlot~=original,
-            stage="charge",started=time(),deadline=time()+3.0}
-        utility.busy=true
-        utility.mobileSpear.Text="WAIT"
-        utility.mobileSpear.BackgroundColor3=palette.accentDark
-        spearMessage("Selecting spear")
-        if bestSlot~=original then M.Inventory.selectSlot_5(bestSlot) end
-    end
-    local function spearTick()
-        local t=spearTransaction
-        if not t then return end
-        if not utility.spearEnabled then finishSpear("Disabled");return end
-        if t.stage=="charge" then
-            local practiceReason=spearReadyReason()
-            if practiceReason then finishSpear(practiceReason);return end
-        end
-        if M.Inventory.getSelectedSlot_5()~=t.slot then
-            finishSpear("Slot changed");return
-        end
-        local now=time()
-        if t.stage=="charge" then
-            if now>t.deadline then finishSpear("Charge timed out");return end
-            local stack=M.Inventory.getSelectedStack()
-            local info=spearInfo(stack)
-            if not info or stack.itemId~=t.id then finishSpear("Spear changed");return end
-            if not M.PvpArea.canUseWeaponsAt(M.Movement.getPosition())
-                or M.Keybind.isActionBlocked(t.attack) or M.Keybind.isActionDown(t.attack)
-                or M.Keybind.isActionDown("useItem") or M.Movement.isUsingItem() then
-                finishSpear("Attack unavailable");return
-            end
-            local rate=M.Properties.getTickRate()
-            if now-t.started<2/math.max(rate,1) or M.Combat.hasPendingSwing()
-                or not M.Strength.canAttackWithItem(info,0) then
-                utility.spearStatus.Text="Waiting for charge";return
-            end
-            t.stage="jab"
-            t.deadline=now+0.65
-            t.firedAt=now
-            t.previousSwing=M.Viewmodel.getSwingStartTime()
-            M.Keybind.pressAction_5(t.attack)
-            spearMessage("Native jab")
-        elseif t.stage=="jab" then
-            local swing=M.Viewmodel.getSwingStartTime()
-            if swing and swing~=t.previousSwing and not M.Combat.hasPendingSwing()
-                and now-t.firedAt>=1/math.max(M.Properties.getTickRate(),1) then
-                finishSpear("Jab / slot restored")
-            elseif now>=t.deadline then
-                finishSpear("Jab not confirmed")
-            end
-        end
-    end
-    utility.spearButton.Activated:Connect(function()
-        if utility.spearEnabled then
-            utility.spearEnabled=false
-            if spearTransaction then
-                local ok=pcall(finishSpear,"Disabled")
-                if not ok then spearTransaction=nil;utility.busy=false end
-            end
-        else
-            local reason=utilityDependency({"Items","PvpArea"})
-            if reason or not nativeSpearAction() then
-                utility.paintSpear(false,true)
-                utility.spearStatus.Text=reason or "Attack bind unavailable";return
-            end
-            utility.spearEnabled=true
-        end
-        utility.paintSpear(utility.spearEnabled,false)
-        utility.mobileSpear.Visible=utility.spearEnabled and not menuOpen
-        utility.spearHint.Visible=false
-        utility.spearStatus.Text=utility.spearEnabled and "Tap SPEAR in practice" or "Disabled"
-    end)
-    utility.mobileSpear.Activated:Connect(function()
-        local good,err=pcall(startSpear)
-        if not good then
-            if spearTransaction then pcall(finishSpear,"Runtime error") end
-            utility.spearStatus.Text="Runtime error: see console"
-            warn("[LUCID Spear]",err)
-        end
-    end)
-    -- Isolated, one-button practice drill: no direct remotes and no repeated aura.
-    -- Every action uses the regular input handlers and waits for replicated state.
-    local function initPracticeBuild()
-        local modes={"web","crystal","anchor"}
-        local mode=nil
-        local transaction=nil
-        local guide=nil
-        local hintUntil=0
-        local stepName="LucidIsolatedBuildDrill"
-        local up=Vector3.new(0,1,0)
-        local sides={up,Vector3.new(1,0,0),Vector3.new(-1,0,0),Vector3.new(0,0,1),Vector3.new(0,0,-1),-up}
-        local deps={"Items","ItemUse","PvpArea","Placement","Build","CrystalRules","CrystalRenderer","Anchors","RayMath"}
-        local function message(s)
-            if mode then utility.buildRows[mode].status.Text=s end
-            utility.buildHint.Text=s
-            utility.buildHint.Visible=true
-            hintUntil=time()+3
-        end
-        local function activeDummy(e)
-            return e and not e.player and M.Entities.isDummy(e) and typeof(e.position)=="Vector3"
-                and type(e.health)=="number" and e.health>0 and not e.isHidden and not e.isInvisible and not e.isVanished
-        end
-        local function guard(t,finalWait)
-            -- A dummy alone in a shared server is not proof of isolation.
-            local humans=Players:GetPlayers()
-            if #humans~=1 or humans[1]~=Players.LocalPlayer then return "Solo automation / "..#humans.." players" end
-            if menuOpen or M.Inventory.isOpen() then return "Close menu / inventory" end
-            if not M.Physics.isWorldLoaded() or M.Camera.isViewDetached() or M.Entities.isLocalSpectating()
-                or M.Entities.isLocalVanished() then return "World / camera unavailable" end
-            if UserInputService:GetFocusedTextBox() or M.Keybind.isInputBlocked()
-                or M.Keybind.isActionBlocked("useItem") or M.Keybind.isActionBlocked("attack") then return "Input blocked" end
-            if M.MouseLock.isFree() and not UserInputService.TouchEnabled then return "Close game menu" end
-            if not M.Config.building.canPlaceBlocks or not M.PvpArea.canUseWeaponsAt(M.Movement.getPosition()) then return "Building / combat disabled" end
-            if M.Powertool.isHoldingPowertool() or M.Movement.isUsingItem() then return "Hands busy" end
-            if not (t and t.held) and (M.Keybind.isActionDown("useItem") or M.Keybind.isActionDown("attack")) then return "Release use / attack" end
-            local localId=M.Entities.getLocalEntityId()
-            for _,e in M.Entities.getEntityViewList_5() do
-                if e.id~=localId and e.player~=Players.LocalPlayer
-                    and (e.player or (not M.Entities.isDummy(e) and M.Combat.canFight_5(e))) then return "Other entity present" end
-            end
-            if t and not finalWait then
-                local e=M.Entities.getEntityView(t.dummyId)
-                if not activeDummy(e) or (e.position-t.dummyPosition).Magnitude>0.75 then return "Dummy moved / unavailable" end
-            end
-            return nil
-        end
-        local function selectedId()
-            local s=M.Inventory.getSelectedStack()
-            return s and s.itemId or nil
-        end
-        local function offhandId()
-            local s=M.Inventory.getHandStack_5("offhand")
-            return s and s.itemId or nil
-        end
-        local function release(t)
-            if t and t.held then
-                t.held=false
-                M.Keybind.setActionHeld("useItem",false)
-            end
-        end
-        local function finish(s)
-            local t=transaction
-            transaction=nil
-            if t then
-                pcall(release,t)
-                utility.busy=false
-                pcall(function()
-                    if not M.Inventory.isOpen() and M.Inventory.getSelectedSlot_5()==t.slot then
-                        M.Inventory.selectSlot_5(t.original)
-                    end
-                    -- Do not overwrite a view that the operator moved during the drill.
-                    if t.direction and not M.Camera.isViewDetached() and M.Movement.getLookVector():Dot(t.direction)>0.995 then
-                        t.setter(t.yaw,t.pitch)
-                    end
-                end)
-            end
-            utility.buildButton.Text=#Players:GetPlayers()>1 and "GUIDE" or "DRILL"
-            utility.buildButton.BackgroundColor3=palette.glass
-            message(s)
-        end
-        local function hotbar(slots,id,count)
-            for i=1,9 do
-                local s=slots[i]
-                if s and s.itemId==id and s.count>=count then return i end
-            end
-        end
-        local function neutralSlot(slots)
-            for i=1,9 do if not slots[i] then return i end end
-            for i=1,9 do
-                local s=slots[i];local info=s and M.Items[s.itemId]
-                if info and (info.kind=="sword" or info.kind=="axe" or info.kind=="mace" or info.kind=="plain")
-                    and not M.ItemUse.hasUse(info) then return i end
-            end
-        end
-        local function select(t,slot,id)
-            t.slot,t.itemId=slot,id
-            if M.Inventory.getSelectedSlot_5()~=slot then M.Inventory.selectSlot_5(slot) end
-        end
-        local function realBlock(cell,id)
-            local model=M.Placement.getPlacedBlockAt(cell)
-            if model and model.Parent and model.Parent.Name==M.Config.building.blocksFolderName
-                and M.Placement.getBlockItemId(model)==id then return model end
-        end
-        local function directionTo(point,reach)
-            local d=point-M.Movement.getEyePosition_5()
-            if d.Magnitude>0.001 and d.Magnitude<=reach then return d.Unit end
-        end
-        local function placementDirection(cell,id)
-            local p=M.Placement
-            if not p.isCellInBuildArea(cell) or not p.isCellEmpty(cell) or not p.isCellSupported(cell) then return nil end
-            local eye=M.Movement.getEyePosition_5()
-            local reach=M.Config.building.reach
-            local center=p.getCellCorner(cell)+Vector3.new(0.5,0.5,0.5)
-            for _,normal in ipairs(sides) do
-                local dir=directionTo(center-normal*0.52,reach)
-                if dir then
-                    local hit=p.raycastTarget(eye,dir,reach)
-                    if hit and p.getWorldFolder(hit.part) and p.getTargetCell(hit,id,false)==cell then return dir end
-                end
-            end
-        end
-        local function aim(t,dir)
-            t.direction=dir
-            t.setter(math.atan2(-dir.X,-dir.Z),math.atan2(dir.Y,Vector3.new(dir.X,0,dir.Z).Magnitude))
-        end
-        local function nativeHit()
-            return M.Build.getTargetedBlock()
-        end
-        local function onBlock(cell,id)
-            local hit=nativeHit()
-            if not hit then return false end
-            local model=M.Placement.getBlockInstance(hit.part)
-            return M.Placement.getBlockCell(model)==cell and M.Placement.getBlockItemId(model)==id
-        end
-        local function prepare(t,stage,slot,id,dir)
-            if not dir then finish("No legal aim");return false end
-            select(t,slot,id)
-            aim(t,dir)
-            t.stage=stage;t.earliest=time()+0.12;t.deadline=time()+1.5
-            return true
-        end
-        local function aimMatches(t)
-            return M.Movement.getLookVector():Dot(t.direction)>0.998
-        end
-        local function findCrystal(t)
-            local pos=M.CrystalRules.getCrystalPosition(t.cell+up)
-            for _,c in M.CrystalRenderer.getCrystalList() do
-                if not t.oldCrystals[c.id] and (c.position-pos).Magnitude<0.05 then return c end
-            end
-        end
-        local function crystalHit(t)
-            local eye=M.Movement.getEyePosition_5()
-            local dir=M.Movement.getLookVector()
-            local reach=M.Combat.getReach()
-            if M.Combat.getTargetedEntity_5() then return false end
-            local nearest,dist
-            for _,c in M.CrystalRenderer.getCrystalList() do
-                local d=M.RayMath.getRayBoxDistance(eye,dir,c.boxMin,c.boxMax,reach)
-                if d and (not dist or d<dist) then nearest,dist=c.id,d end
-            end
-            if nearest~=t.crystalId or not dist then return false end
-            local blockDistance=M.Physics.getBlockHitDistance(eye,dir,dist)
-            return blockDistance==nil or blockDistance>=dist
-        end
-        local function mark(cell)
-            if utility.flashPracticeCell then utility.flashPracticeCell(cell) end
-        end
-        -- Shared-server guide is observational only: no hotbar selection, camera
-        -- modification, simulated input, remote events or attack calls.
-        local function guideMessage(s)
-            message(s)
-            hintUntil=math.huge
-        end
-        local function finishGuide(s)
-            if not guide then return end
-            guide=nil;utility.guideActive=false;utility.busy=false
-            utility.buildButton.Text=#Players:GetPlayers()>1 and "GUIDE" or "DRILL"
-            utility.buildButton.BackgroundColor3=palette.glass
-            message(s)
-        end
-        local function guideReady()
-            if menuOpen or not M.Physics.isWorldLoaded() or M.Camera.isViewDetached()
-                or M.Entities.isLocalSpectating() or M.Entities.isLocalVanished() then return false end
-            return true
-        end
-        local function startGuide()
-            if not guideReady() or M.Inventory.isOpen() then message("Close menus / load world");return end
-            local e=M.Combat.getTargetedEntity_5(math.min(3,M.Combat.getReach()))
-            if not activeDummy(e) then message("Aim at a nearby dummy");return end
-            guide={mode=mode,dummyId=e.id,stage="base",deadline=time()+60,
-                baseId=mode=="web" and "cobweb" or mode=="crystal" and "obsidian" or M.Anchors.BLOCK_NAME,
-                desiredCharge=utility.anchorCharges,oldCrystals={}}
-            utility.guideActive=true;utility.busy=true
-            utility.buildButton.Text="STOP"
-            utility.buildButton.BackgroundColor3=palette.accentDark
-            guideMessage("Manual: place "..guide.baseId)
-        end
-        local function guidePlacement(cell,id)
-            local g=guide
-            if not g or g.stage~="base" or id~=g.baseId or not guideReady() then return end
-            local e=M.Entities.getEntityView(g.dummyId)
-            if not activeDummy(e) then return end
-            local center=M.Placement.getCellCorner(cell)+Vector3.new(.5,.5,.5)
-            if (e.position-center).Magnitude>2.5 or (M.Movement.getEyePosition_5()-center).Magnitude>M.Config.building.reach+0.5 then return end
-            g.cell=cell;g.deadline=time()+60
-            if g.mode=="web" then finishGuide("Web observed");return end
-            if g.mode=="crystal" then
-                for _,c in M.CrystalRenderer.getCrystalList() do g.oldCrystals[c.id]=true end
-                g.stage="crystal"
-                guideMessage("Manual: place crystal")
-            else
-                g.stage="charge";g.lastCharge=0
-                guideMessage("Manual: charge anchor")
-            end
-        end
-        utility.onGuidePlacement=function(cell,id)
-            local ok,err=pcall(guidePlacement,cell,id)
-            if not ok then finishGuide("Guide error / console");warn("[LUCID Guide]",err) end
-        end
-        local function guideTick()
-            local g=guide
-            if not g then return end
-            if not guideReady() then finishGuide("Guide cancelled");return end
-            if time()>g.deadline then finishGuide("Guide timed out");return end
-            if g.stage=="base" then
-                if not activeDummy(M.Entities.getEntityView(g.dummyId)) then finishGuide("Dummy unavailable") end
-                return
-            end
-            local center=M.Placement.getCellCorner(g.cell)+Vector3.new(.5,.5,.5)
-            if (M.Movement.getEyePosition_5()-center).Magnitude>M.Config.building.reach+1 then finishGuide("Moved away from drill");return end
-            if g.stage=="crystal" then
-                local c=findCrystal(g)
-                if c then
-                    g.crystalId=c.id;g.stage="crystalRemoved";g.deadline=time()+60
-                    mark(g.cell+up)
-                    guideMessage("Crystal observed / manual finish")
-                end
-            elseif g.stage=="crystalRemoved" then
-                for _,c in M.CrystalRenderer.getCrystalList() do if c.id==g.crystalId then return end end
-                finishGuide("Crystal removed / observed")
-            elseif g.stage=="charge" or g.stage=="anchorRemoved" then
-                local model=realBlock(g.cell,g.baseId)
-                if not model then
-                    finishGuide(g.stage=="anchorRemoved" and "Anchor removed / observed" or "Anchor disappeared")
-                    return
-                end
-                local charge=M.Anchors.getCharge(M.Placement.getBlockState(model).propertyLookup)
-                if charge~=g.lastCharge then
-                    if charge>g.lastCharge then mark(g.cell) end
-                    g.lastCharge=charge
-                end
-                if g.stage=="charge" then
-                    if charge>=g.desiredCharge then
-                        g.stage="anchorRemoved";g.deadline=time()+60
-                        guideMessage("Charge observed / manual finish")
-                    else guideMessage("Manual charge: "..charge.."/"..g.desiredCharge) end
-                end
-            end
-        end
-        local function start()
-            if not mode or menuOpen then return end
-            if transaction then finish("Cancelled");return end
-            if guide then finishGuide("Guide cancelled");return end
-            if utility.busy then message("Busy");return end
-            if #Players:GetPlayers()>1 then
-                local guideDeps=mode=="web" and {"Placement"} or mode=="crystal" and {"Placement","CrystalRules","CrystalRenderer"} or {"Placement","Anchors"}
-                local err=utilityDependency(guideDeps)
-                if err then message(err);return end
-                startGuide();return
-            end
-            local err=utilityDependency(deps)
-            if err then message(err);return end
-            local bad=guard()
-            if bad then message(bad);return end
-            if M.Movement.getPose()=="crouching" then message("Stand up");return end
-            local dummy=M.Combat.getTargetedEntity_5(math.min(3,M.Combat.getReach()))
-            if not activeDummy(dummy) or not M.Combat.canFight_5(dummy) then message("Aim at nearby dummy");return end
-            local other=offhandId()
-            if other and (not M.Items[other] or M.ItemUse.hasUse(M.Items[other])) then message("Free usable offhand");return end
-            local slots=readSlots()
-            local setter=resolveLookSetter()
-            if not slots or not setter then message("Inventory / camera unavailable");return end
-            local id=mode=="web" and "cobweb" or mode=="crystal" and "obsidian" or M.Anchors.BLOCK_NAME
-            local slot=hotbar(slots,id,1)
-            local nextId=mode=="crystal" and "end_crystal" or M.Anchors.FUEL_ITEM_ID
-            local nextSlot=mode~="web" and hotbar(slots,nextId,mode=="anchor" and utility.anchorCharges or 1)
-            local neutral=mode~="web" and neutralSlot(slots)
-            if not slot or (mode~="web" and (not nextSlot or not neutral)) then message("Need "..id.." / supplies in hotbar");return end
-            local feet=M.Placement.getCellAt(dummy.position+Vector3.new(0,0.1,0))
-            local cell,dir=nil,nil
-            if mode=="web" then
-                cell=feet;dir=placementDirection(cell,id)
-            else
-                for i=2,5 do
-                    local test=feet+sides[i]
-                    local d=placementDirection(test,id)
-                    if d and (mode~="crystal" or M.CrystalRules.isCellAir(test+up)) then cell,dir=test,d;break end
-                end
-            end
-            if not dir then message("No reachable placement face");return end
-            local t={dummyId=dummy.id,dummyPosition=dummy.position,mode=mode,cell=cell,baseId=id,
-                slot=slot,itemId=id,nextSlot=nextSlot,nextId=nextId,neutral=neutral,
-                neutralId=neutral and slots[neutral] and slots[neutral].itemId,
-                original=M.Inventory.getSelectedSlot_5(),setter=setter,yaw=M.Camera.getYaw(),pitch=M.Camera.getPitch(),
-                desiredCharge=utility.anchorCharges,oldCrystals={},offhand=other}
-            if mode=="crystal" then
-                local pos=M.CrystalRules.getCrystalPosition(cell+up)
-                for _,c in M.CrystalRenderer.getCrystalList() do
-                    if (c.position-pos).Magnitude<2 then message("Existing crystal nearby");return end
-                    t.oldCrystals[c.id]=true
-                end
-            end
-            transaction=t;utility.busy=true
-            utility.buildButton.Text="STOP";utility.buildButton.BackgroundColor3=palette.accentDark
-            prepare(t,"place",slot,id,dir)
-            message("Placing "..id)
-        end
-        local function tick()
-            local t=transaction
-            if not t then return end
-            release(t) -- exactly one native render interval of held use
-            local finalWait=t.stage=="waitBlast" or t.stage=="waitBreak"
-            local bad=guard(t,finalWait)
-            if bad then finish(bad);return end
-            if M.Inventory.getSelectedSlot_5()~=t.slot then finish("Slot changed");return end
-            if offhandId()~=t.offhand then finish("Offhand changed");return end
-            if time()>t.deadline then finish("Not confirmed: "..t.stage);return end
-            local stage=t.stage
-            if stage=="waitBase" then
-                if not realBlock(t.cell,t.baseId) then return end
-                if t.mode=="web" then finish("Web confirmed");return end
-                local point=M.Placement.getCellCorner(t.cell)+Vector3.new(0.5,0.98,0.5)
-                local dir=directionTo(point,M.Config.building.reach)
-                if not prepare(t,t.mode=="crystal" and "crystal" or "charge",t.nextSlot,t.nextId,dir) then return end
-                message(t.mode=="crystal" and "Placing crystal" or "Charging anchor")
-                return
-            elseif stage=="waitCrystal" then
-                local c=findCrystal(t)
-                if not c then return end
-                t.crystalId=c.id;mark(t.cell+up)
-                local dir=directionTo(c.position+Vector3.new(0,1,0),M.Combat.getReach())
-                if prepare(t,"hitCrystal",t.neutral,t.neutralId,dir) then message("Crystal confirmed") end
-                return
-            elseif stage=="waitCharge" then
-                local model=realBlock(t.cell,t.baseId)
-                if not model then finish("Anchor disappeared");return end
-                local charge=M.Anchors.getCharge(M.Placement.getBlockState(model).propertyLookup)
-                if charge~=t.previousCharge+1 then return end
-                mark(t.cell)
-                local dir=directionTo(M.Placement.getCellCorner(t.cell)+Vector3.new(0.5,0.98,0.5),M.Config.building.reach)
-                if charge>=t.desiredCharge then
-                    if prepare(t,"blast",t.neutral,t.neutralId,dir) then message("Charge confirmed") end
-                else
-                    if prepare(t,"charge",t.nextSlot,t.nextId,dir) then message("Second charge") end
-                end
-                return
-            elseif stage=="waitBlast" then
-                if not realBlock(t.cell,t.baseId) then finish("Anchor removed / confirmed") end
-                return
-            elseif stage=="waitBreak" then
-                for _,c in M.CrystalRenderer.getCrystalList() do if c.id==t.crystalId then return end end
-                finish("Crystal removed / confirmed");return
-            end
-            if time()<t.earliest then return end
-            if selectedId()~=t.itemId or not aimMatches(t) then return end
-            if M.Movement.getPose()=="crouching" or M.Combat.hasPendingSwing() then return end
-            if stage=="place" then
-                local hit=nativeHit()
-                if not hit or not M.Placement.isCellEmpty(t.cell) or not M.Placement.isCellInBuildArea(t.cell)
-                    or M.Placement.getTargetCell(hit,t.baseId,false)~=t.cell or M.ItemUse.doesBlockTakeUse("main") then return end
-                t.stage="waitBase";t.deadline=time()+2
-                t.held=true;M.Keybind.setActionHeld("useItem",true)
-            elseif stage=="crystal" then
-                if not realBlock(t.cell,t.baseId) or not onBlock(t.cell,t.baseId)
-                    or not M.CrystalRules.isCellAir(t.cell+up) then return end
-                local cell=M.CrystalRules.getClickedBaseCell(M.Movement.getEyePosition_5(),M.Movement.getLookVector(),M.Config.building.reach)
-                if cell~=t.cell then return end
-                t.stage="waitCrystal";t.deadline=time()+2
-                M.Keybind.pressAction_5("useItem")
-            elseif stage=="charge" or stage=="blast" then
-                local model=realBlock(t.cell,t.baseId)
-                if not model or not onBlock(t.cell,t.baseId) then return end
-                local charge=M.Anchors.getCharge(M.Placement.getBlockState(model).propertyLookup)
-                local expected=stage=="charge" and "charge" or "explode"
-                if (stage=="charge" and charge>=t.desiredCharge) or (stage=="blast" and charge~=t.desiredCharge)
-                    or M.Anchors.getUse(charge,"main",t.itemId,offhandId())~=expected then finish("Anchor state changed");return end
-                t.previousCharge=charge;t.stage=stage=="charge" and "waitCharge" or "waitBlast";t.deadline=time()+2
-                M.Keybind.pressAction_5("useItem")
-            elseif stage=="hitCrystal" then
-                if not crystalHit(t) or not M.Strength.canAttackWithItem(M.Inventory.getSelectedItemInfo(),0) then return end
-                t.stage="waitBreak";t.deadline=time()+2
-                M.Keybind.pressAction_5("attack")
-            end
-        end
-        for _,name in ipairs(modes) do
-            local row=utility.buildRows[name]
-            row.button.Activated:Connect(function()
-                if transaction then finish("Cancelled") end
-                if guide then finishGuide("Guide cancelled") end
-                if mode==name then mode=nil else mode=name end
-                utility.buildEnabled=mode~=nil
-                for _,key in ipairs(modes) do
-                    local r=utility.buildRows[key];r.paint(key==mode,false)
-                    r.status.Text=key==mode and (#Players:GetPlayers()>1 and "Shared: manual guide" or "Aim at dummy / tap DRILL") or "Disabled"
-                end
-                utility.buildButton.Text=#Players:GetPlayers()>1 and "GUIDE" or "DRILL"
-                utility.buildButton.Visible=utility.buildEnabled and not menuOpen
-                utility.buildHint.Visible=false
-            end)
-        end
-        utility.buildButton.Activated:Connect(function()
-            local ok,err=pcall(start)
-            if not ok then
-                if guide then finishGuide("Guide error / console") else finish("Error / see console") end
-                warn("[LUCID Drill]",err)
-            end
-        end)
-        RunService:BindToRenderStep(stepName,Enum.RenderPriority.Camera.Value+3,function()
-            if time()>=hintUntil then utility.buildHint.Visible=false end
-            if guide then
-                local ok,err=pcall(guideTick)
-                if not ok then finishGuide("Guide error / console");warn("[LUCID Guide]",err) end
-            elseif transaction then
-                local ok,err=pcall(tick)
-                if not ok then finish("Error / see console");warn("[LUCID Drill]",err) end
-            end
-        end)
-        gui.Destroying:Connect(function()
-            RunService:UnbindFromRenderStep(stepName)
-            utility.onGuidePlacement=nil
-            if guide then pcall(finishGuide,"Disabled") end
-            if transaction then pcall(finish,"Disabled") end
-        end)
-    end
-    initPracticeBuild()
     -- User-initiated chest equipment swap. Use the native inventory window's
     -- hotbar swap behavior; do not construct remote packets or bypass rules.
     local function initElytra()
@@ -1927,7 +1401,7 @@ do
         return info and info.armor and info.armor.slot=="chest" and info.kind~="glider"
     end
     local function startElytra()
-        if not utility.elytraEnabled or not UserInputService.TouchEnabled or menuOpen then return end
+        if not utility.elytraEnabled or not UserInputService.TouchEnabled or menuOpen or utility.layoutEditing then return end
         if utility.busy or time()<nextElytra then elytraMessage("Wait for inventory");return end
         local reason=utilityDependency({"Items","InventoryRules","ArmorSlots"})
         if reason then elytraMessage(reason);return end
@@ -2031,7 +1505,7 @@ do
         utility.elytraEnabled=not utility.elytraEnabled
         if not utility.elytraEnabled and elytraTransaction then finishElytra("Disabled") end
         utility.paintElytra(utility.elytraEnabled,false)
-        utility.mobileElytra.Visible=utility.elytraEnabled and not menuOpen
+        utility.mobileElytra.Visible=UserInputService.TouchEnabled and (utility.layoutEditing or (utility.elytraEnabled and not menuOpen))
         utility.elytraStatus.Text=utility.elytraEnabled and "Tap ELYTRA to swap" or "Disabled"
     end)
     utility.mobileElytra.Activated:Connect(function()
@@ -2328,16 +1802,6 @@ do
         utility.potionStatus.Text=utility.potionEnabled and "Checking effects" or "Disabled"
     end)
     RunService:BindToRenderStep(UTILITY_STEP,Enum.RenderPriority.Camera.Value+4,function()
-        if utility.spearHintUntil and time()>=utility.spearHintUntil then utility.spearHint.Visible=false end
-        if spearTransaction then
-            local good,err=pcall(spearTick)
-            if not good then
-                pcall(finishSpear,"Runtime error")
-                spearTransaction=nil;utility.busy=false
-                utility.spearStatus.Text="Runtime error: see console"
-                warn("[LUCID Spear]",err)
-            end
-        end
         if utility.totemEnabled and not utility.busy then
             local ok,err=pcall(totemTick)
             if not ok then
@@ -2358,16 +1822,80 @@ do
     end)
     gui.Destroying:Connect(function()
         utility.totemEnabled=false;utility.potionEnabled=false;utility.maceEnabled=false
-        utility.spearEnabled=false
-        if spearTransaction then pcall(finishSpear,"Disabled") end
         RunService:UnbindFromRenderStep(UTILITY_STEP)
         if transaction then pcall(endTransaction,transaction,"Disabled") end
     end)
 end
 
+-- An additional mobile use button for a manually equipped wind orb. The
+-- regular item-use controller handles aim, consumption, animation and cooldown.
+do
+    local nextTap=0
+    local hideAt=0
+    local pending=nil
+    local function windMessage(s)
+        utility.windStatus.Text=s
+        utility.windHint.Text=s
+        utility.windHint.Visible=utility.windEnabled and not utility.layoutEditing
+        hideAt=time()+2.5
+    end
+    local function handleWind()
+        if not utility.windEnabled or menuOpen or utility.layoutEditing or not UserInputService.TouchEnabled then return end
+        if utility.busy or time()<nextTap or pending then return end
+        local reason=utilityDependency({"Items","ItemUse","Cooldowns","PvpArea"})
+        if reason then windMessage(reason);return end
+        if not M.Physics.isWorldLoaded() or M.Camera.isViewDetached() or M.Entities.isLocalSpectating()
+            or M.Entities.isLocalVanished() or M.Inventory.isOpen() or M.Keybind.isInputBlocked()
+            or M.Keybind.isActionBlocked("useItem") or M.Keybind.isActionDown("useItem")
+            or M.Movement.isUsingItem() or UserInputService:GetFocusedTextBox()~=nil then windMessage("Use unavailable");return end
+        local stack=M.Inventory.getSelectedStack()
+        local info=stack and M.Items[stack.itemId]
+        if not info or info.kind~="windCharge" or stack.count<=0 then windMessage("Hold Wind Orb");return end
+        if not M.ItemUse.hasUse(info) then windMessage("Native use unavailable");return end
+        if M.Cooldowns.isCoolingDown(stack.itemId) then windMessage("Wind Orb cooling down");return end
+        if M.Movement.getLookVector().Y>-.65 then windMessage("Look down first");return end
+        if not M.PvpArea.canUseWeaponsAt(M.Movement.getPosition()) then windMessage("Use disabled in this area");return end
+        nextTap=time()+.25
+        pending={id=stack.itemId,count=stack.count,slot=M.Inventory.getSelectedSlot_5(),expires=time()+.8}
+        windMessage("Using Wind Orb")
+        M.Keybind.pressAction_5("useItem")
+    end
+    utility.windButton.Activated:Connect(function()
+        if not UserInputService.TouchEnabled then utility.windStatus.Text="Mobile only";return end
+        utility.windEnabled=not utility.windEnabled
+        if not utility.windEnabled then pending=nil;utility.windHint.Visible=false end
+        utility.paintWind(utility.windEnabled,false)
+        utility.mobileWind.Visible=utility.layoutEditing or (utility.windEnabled and not menuOpen)
+        utility.windStatus.Text=utility.windEnabled and "Hold orb / look down / tap" or "Disabled"
+    end)
+    utility.mobileWind.Activated:Connect(function()
+        local ok,err=pcall(handleWind)
+        if not ok then pending=nil;windMessage("Use error / console");warn("[LUCID Wind]",err) end
+    end)
+    local conn=RunService.RenderStepped:Connect(function()
+        if time()>=hideAt then utility.windHint.Visible=false end
+        if not pending then return end
+        local ok,err=pcall(function()
+            local stack=M.Inventory.getSelectedStack()
+            if M.Inventory.getSelectedSlot_5()~=pending.slot then
+                pending=nil;windMessage("Slot changed")
+            elseif not stack or stack.itemId~=pending.id or stack.count<pending.count then
+                pending=nil;windMessage("Item count changed")
+            elseif M.Cooldowns.isCoolingDown(pending.id) then
+                pending=nil;windMessage("Native cooldown started")
+            elseif time()>pending.expires then
+                pending=nil;windMessage("Use not observed")
+            end
+        end)
+        if not ok then pending=nil;windMessage("Use error / console");warn("[LUCID Wind]",err) end
+    end)
+    gui.Destroying:Connect(function() conn:Disconnect();pending=nil end)
+end
+
 -- Cosmetic-only postrender transforms. Work from actual visible camera descendants
 -- (including both held items and bare arms), not from a single cached item table.
 do
+    local function initCosmeticViewmodel()
     local RESTORE_STEP="LucidRestoreViewmodel"
     local RENDER_STEP="LucidRenderViewmodel"
     local savedParts={}
@@ -2376,6 +1904,7 @@ do
     local previousNativeStart,previousProgress=nil,0
     local warned=false
     local previewRequest=false
+    local restoreCosmeticAppearance=function() end
     previewSwing=function()
         if settings.swing=="Classic" then
             vmStatus.Text="Choose a custom swing preset"
@@ -2390,6 +1919,7 @@ do
     end
 
     local function restore()
+        restoreCosmeticAppearance()
         for part,state in pairs(savedParts) do
             if part.Parent then
                 pcall(function()
@@ -2451,6 +1981,180 @@ do
         end
         return result
     end
+    -- Original local geometry; no external meshes or game assets are copied.
+    -- It follows only the verified native main-hand model, never a world item.
+    local cosmeticModel,cosmeticStyle,cosmeticCamera,cosmeticSource,skinAnchor=nil,nil,nil,nil,nil
+    local skinUp,skinBack=nil,nil
+    local skinPieces={}
+    local shine=nil
+    local glint=nil
+    local appearanceSaved={}
+    local colors={Violet=Color3.fromRGB(177,111,255),Cyan=Color3.fromRGB(79,237,255),
+        Pink=Color3.fromRGB(255,104,181),Gold=Color3.fromRGB(255,204,92)}
+    local skinDefinitions={
+        Prism={
+            {{0,-.37,0},{.085,.25,.085},Color3.fromRGB(29,35,48),"Metal"},
+            {{0,-.46,0},{.12,.08,.105},Color3.fromRGB(137,224,255),"Metal"},
+            {{0,-.22,0},{.31,.051,.105},Color3.fromRGB(59,89,118),"Metal"},
+            {{0,.09,0},{.17,.60,.068},Color3.fromRGB(88,190,224),"Metal"},
+            {{0,.12,-.042},{.078,.58,.023},Color3.fromRGB(206,250,255),"Neon"},
+            {{0,.42,0},{.125,.125,.061},Color3.fromRGB(158,239,255),"Metal",45},
+            {{-.101,-.21,0},{.055,.10,.079},Color3.fromRGB(185,245,255),"Neon",-28},
+            {{.101,-.21,0},{.055,.10,.079},Color3.fromRGB(185,245,255),"Neon",28},
+        },
+        Katana={
+            {{0,-.37,0},{.064,.26,.068},Color3.fromRGB(29,25,32),"SmoothPlastic"},
+            {{0,-.46,0},{.084,.055,.077},Color3.fromRGB(177,141,83),"Metal"},
+            {{0,-.22,0},{.20,.042,.145},Color3.fromRGB(195,153,79),"Metal"},
+            {{0,.075,0},{.085,.56,.035},Color3.fromRGB(188,196,211),"Metal"},
+            {{.044,.075,0},{.018,.56,.035},Color3.fromRGB(241,246,255),"Metal"},
+            {{.015,.40,0},{.084,.12,.034},Color3.fromRGB(188,196,211),"Metal",-12},
+            {{.035,.467,0},{.052,.072,.026},Color3.fromRGB(241,246,255),"Metal",-25},
+            {{0,-.34,.036},{.054,.055,.010},Color3.fromRGB(177,141,83),"Metal",45},
+            {{0,-.42,.036},{.054,.055,.010},Color3.fromRGB(177,141,83),"Metal",45},
+        },
+        Obsidian={
+            {{0,-.38,0},{.105,.25,.095},Color3.fromRGB(31,25,40),"Metal"},
+            {{0,-.475,0},{.14,.065,.11},Color3.fromRGB(126,91,178),"Metal"},
+            {{0,-.22,0},{.34,.075,.11},Color3.fromRGB(47,39,62),"Metal"},
+            {{0,.09,0},{.24,.60,.088},Color3.fromRGB(35,31,43),"Metal"},
+            {{-.122,.09,0},{.029,.58,.08},Color3.fromRGB(153,89,233),"Neon"},
+            {{.122,.09,0},{.029,.58,.08},Color3.fromRGB(153,89,233),"Neon"},
+            {{0,.13,-.049},{.038,.43,.018},Color3.fromRGB(203,144,255),"Neon"},
+            {{0,.423,0},{.17,.17,.075},Color3.fromRGB(69,53,92),"Metal",45},
+        },
+    }
+    local function rememberProperty(object,key,value)
+        local state=appearanceSaved[object]
+        if not state then state={};appearanceSaved[object]=state end
+        if state[key]==nil then state[key]=object[key] end
+        object[key]=value
+    end
+    local function restoreAppearance()
+        for object,state in pairs(appearanceSaved) do
+            if object.Parent then
+                for key,value in pairs(state) do pcall(function() object[key]=value end) end
+            end
+        end
+        table.clear(appearanceSaved)
+    end
+    local function clearSkin()
+        if cosmeticModel then cosmeticModel:Destroy() end
+        cosmeticModel,cosmeticStyle,cosmeticCamera,cosmeticSource,skinAnchor=nil,nil,nil,nil,nil
+        skinUp,skinBack=nil,nil
+        shine=nil;table.clear(skinPieces)
+    end
+    local function clearGlint()
+        if glint then glint:Destroy();glint=nil end
+    end
+    local function clearCosmetics()
+        restoreAppearance();clearSkin();clearGlint()
+    end
+    local function buildSkin(camera,style,source)
+        clearSkin()
+        cosmeticModel=make("Model",camera,{Name="LucidOriginalSword"})
+        cosmeticStyle,cosmeticCamera,cosmeticSource=style,camera,source
+        for _,def in ipairs(skinDefinitions[style]) do
+            local part=make("Part",cosmeticModel,{Name="BladeDetail",Anchored=true,CanCollide=false,CanQuery=false,CanTouch=false,
+                CastShadow=false,Material=Enum.Material[def[4]],Color=def[3],Size=Vector3.new(.01,.01,.01)})
+            skinPieces[#skinPieces+1]={part=part,offset=Vector3.new(table.unpack(def[1])),size=Vector3.new(table.unpack(def[2])),roll=math.rad(def[5] or 0)}
+        end
+        shine=make("Part",cosmeticModel,{Name="GlintBand",Anchored=true,CanCollide=false,CanQuery=false,CanTouch=false,
+            CastShadow=false,Material=Enum.Material.Neon,Transparency=1,Size=Vector3.new(.01,.01,.01)})
+    end
+    local function swordFrame(parts,camera)
+        local anchor=skinAnchor
+        if not anchor or not anchor.Parent or not table.find(parts,anchor) then
+            local best=-1
+            for _,part in ipairs(parts) do
+                local score=part.Size.X+part.Size.Y+part.Size.Z
+                if score>best then anchor,best=part,score end
+            end
+            skinAnchor=anchor;skinUp,skinBack=nil,nil
+        end
+        if not anchor then return end
+        local minimum,maximum=nil,nil
+        for _,part in ipairs(parts) do
+            local cf=anchor.CFrame:ToObjectSpace(part.CFrame)
+            local half=part.Size/2
+            local extent=cf.XVector:Abs()*half.X+cf.YVector:Abs()*half.Y+cf.ZVector:Abs()*half.Z
+            local lo,hi=cf.Position-extent,cf.Position+extent
+            minimum=minimum and minimum:Min(lo) or lo
+            maximum=maximum and maximum:Max(hi) or hi
+        end
+        if not minimum then return end
+        local span=maximum-minimum
+        if not skinUp then
+            local axes={{v=Vector3.new(1,0,0),size=span.X},{v=Vector3.new(0,1,0),size=span.Y},{v=Vector3.new(0,0,1),size=span.Z}}
+            table.sort(axes,function(a,b) return a.size>b.size end)
+            local desired=anchor.CFrame:VectorToObjectSpace(camera.CFrame.UpVector-camera.CFrame.RightVector*.55)
+            local function signed(axis) return axis*(axis:Dot(desired)>=0 and 1 or -1) end
+            skinUp=signed(axes[1].v)
+            if axes[2].size>axes[1].size*.60 then skinUp=(skinUp+signed(axes[2].v)).Unit end
+            skinBack=axes[3].v
+            if anchor.CFrame:VectorToWorldSpace(skinBack):Dot(camera.CFrame.LookVector)>0 then skinBack=-skinBack end
+        end
+        local right=skinUp:Cross(skinBack).Unit
+        local length=math.clamp(skinUp:Abs():Dot(span)*.88,.08,6)
+        return anchor.CFrame*CFrame.fromMatrix((minimum+maximum)/2,right,skinUp,skinBack),length
+    end
+    local function glintColor(now)
+        local speed=settings.glintSpeed=="Slow" and .55 or settings.glintSpeed=="Fast" and 2 or 1
+        local color=settings.glintColor=="Rainbow" and Color3.fromHSV((now*speed*.18)%1,.76,1) or colors[settings.glintColor]
+        return color,speed
+    end
+    local function drawCosmetics(main,camera)
+        local info=M.Inventory.getSelectedItemInfo()
+        if not main or not info then clearSkin();clearGlint();return end
+        local parts=gatherParts(main)
+        if #parts==0 then clearSkin();clearGlint();return end
+        local style=settings.swordSkin
+        local custom=info.kind=="sword" and skinDefinitions[style]~=nil
+        local now=time()
+        local color,speed=glintColor(now)
+        local enchanted=info.hasGlint==true or (type(info.enchantmentLookup)=="table" and next(info.enchantmentLookup)~=nil)
+        if custom then
+            if not cosmeticModel or cosmeticStyle~=style or cosmeticCamera~=camera or cosmeticSource~=main then buildSkin(camera,style,main) end
+            local cf,length=swordFrame(parts,camera)
+            if not cf then clearSkin();clearGlint();return end
+            for _,p in ipairs(skinPieces) do
+                p.part.Size=p.size*length
+                p.part.CFrame=cf*CFrame.new(p.offset*length)*CFrame.Angles(0,0,p.roll)
+            end
+            -- Native sword is hidden locally only AFTER the replacement is positioned.
+            for _,part in ipairs(parts) do rememberProperty(part,"LocalTransparencyModifier",1) end
+            for _,child in ipairs(main:GetDescendants()) do
+                if child:IsA("SurfaceGui") then rememberProperty(child,"Enabled",false)
+                elseif child:IsA("Decal") or child:IsA("Texture") then rememberProperty(child,"Transparency",1) end
+            end
+            if color then
+                local phase=(now*speed*.8)%1
+                shine.Color=color
+                shine.Size=Vector3.new(style=="Katana" and .09 or .17,.023,.014)*length
+                shine.CFrame=cf*CFrame.new(Vector3.new(0,-.16+phase*.57,.054)*length)*CFrame.Angles(0,0,math.rad(22))
+                shine.Transparency=.14+.26*(1-math.sin(math.pi*phase))
+            else shine.Transparency=1 end
+        else clearSkin() end
+        local target=custom and cosmeticModel or main
+        if color and (custom or enchanted) then
+            if not glint or glint.Parent~=camera then
+                clearGlint()
+                glint=make("Highlight",camera,{Name="LucidCustomGlint",DepthMode=Enum.HighlightDepthMode.Occluded})
+            end
+            local pulse=.5+.5*math.sin(now*speed*4)
+            glint.Adornee=target;glint.FillColor=color;glint.OutlineColor=color
+            glint.FillTransparency=.82-.13*pulse;glint.OutlineTransparency=.85-.17*pulse
+            if not custom then
+                -- Also tint the visible native surfaces for clients where a
+                -- first-person Highlight is culled. Restore each frame.
+                for _,part in ipairs(parts) do rememberProperty(part,"Color",part.Color:Lerp(color,.1+.13*pulse)) end
+                for _,child in ipairs(main:GetDescendants()) do
+                    if child:IsA("Decal") or child:IsA("Texture") then rememberProperty(child,"Color3",child.Color3:Lerp(color,.1+.13*pulse)) end
+                end
+            end
+        else clearGlint() end
+    end
+    restoreCosmeticAppearance=restoreAppearance
     local function determineHand(group,parts,main,cameraCF)
         if group.Name=="Arm" then return "Main" end
         if group.Name=="LeftArm" then return "Offhand" end
@@ -2505,17 +2209,19 @@ do
         if not vmPage.Visible or not menuOpen then
             local mainActive=transformFor("Main")
             local offActive=transformFor("Offhand")
-            if not mainActive and not offActive then return end
+            if not mainActive and not offActive and settings.swordSkin=="Default" and settings.glintColor=="Off" then
+                clearCosmetics();return
+            end
         end
         local camera=workspace.CurrentCamera
-        if not camera then return end
+        if not camera then clearCosmetics();return end
         local vm=camera:FindFirstChild("Viewmodel")
         if not vm then
             vmStatus.Text="Viewmodel not visible"
-            return
+            clearCosmetics();return
         end
         local main=M.Camera.getSpectatedPlayer and M.Camera.getSpectatedPlayer()
-        if main then return end
+        if main then clearCosmetics();return end
         main=getMainModel()
         if main and not main:IsDescendantOf(vm) then main=nil end
         local cameraCF=camera.CFrame
@@ -2558,12 +2264,14 @@ do
                 part.CFrame=newPivot*(cf.Rotation+(cf.Position-pivot)*scale)
             end
         end
+        drawCosmetics(main,camera)
     end
     RunService:BindToRenderStep(RESTORE_STEP,Enum.RenderPriority.Camera.Value-2,restore)
     RunService:BindToRenderStep(RENDER_STEP,Enum.RenderPriority.Last.Value+1,function()
         local ok,err=pcall(render)
         if not ok then
             restore()
+            clearCosmetics()
             vmStatus.Text="Viewmodel error: see console"
             if not warned then warned=true; warn("[LUCID ViewModel]",err) end
         else
@@ -2574,7 +2282,10 @@ do
         RunService:UnbindFromRenderStep(RESTORE_STEP)
         RunService:UnbindFromRenderStep(RENDER_STEP)
         restore()
+        clearCosmetics()
     end)
+    end
+    initCosmeticViewmodel()
 end
 
 -- Local scan ring: visible practice dummy only, normal depth-tested geometry.
@@ -2845,15 +2556,14 @@ do
                 Anchored=true,CanCollide=false,CanQuery=false,CanTouch=false,CastShadow=false,Transparency=1})
             local outline=make("SelectionBox",p,{Adornee=p,Color3=palette.accent,SurfaceColor3=palette.accent,
                 SurfaceTransparency=0.93,LineThickness=0.035,Visible=false})
-            local billboard=make("BillboardGui",p,{Adornee=p,Size=UDim2.fromOffset(146,34),
+            local billboard=make("BillboardGui",p,{Adornee=p,Size=UDim2.fromOffset(100,24),
                 AlwaysOnTop=false,MaxDistance=MAX_DISTANCE*block,Enabled=false})
             local panel=make("Frame",billboard,{Size=UDim2.fromScale(1,1),BorderSizePixel=0,
-                BackgroundColor3=palette.glass,BackgroundTransparency=0.15})
-            round(panel,5)
-            make("UIStroke",panel,{Color=palette.accent,Transparency=0.35,Thickness=1})
-            local name=label(panel,"Training dummy",12,UDim2.fromOffset(5,1),UDim2.new(1,-10,0,17),palette.text,Enum.Font.GothamBold)
+                BackgroundColor3=palette.glass,BackgroundTransparency=0.38})
+            round(panel,4)
+            local name=label(panel,"Dummy",10,UDim2.fromOffset(3,0),UDim2.new(1,-6,.53,0),palette.text,Enum.Font.GothamMedium)
             name.TextXAlignment=Enum.TextXAlignment.Center
-            local stats=label(panel,"",10,UDim2.fromOffset(5,17),UDim2.new(1,-10,0,15),palette.accent)
+            local stats=label(panel,"",9,UDim2.new(0,3,.53,0),UDim2.new(1,-6,.47,0),palette.accent)
             stats.TextXAlignment=Enum.TextXAlignment.Center
             local record={part=p,outline=outline,billboard=billboard,name=name,stats=stats}
             records[id]=record
@@ -2895,15 +2605,21 @@ do
                 local h=c.height*block
                 r.part.Size=Vector3.new(w,h,w)
                 r.part.CFrame=CFrame.new(c.center*block)
-                r.billboard.StudsOffset=Vector3.new(0,h*0.5+0.38,0)
+                r.billboard.StudsOffsetWorldSpace=Vector3.new(0,h*0.5+0.18*block,0)
+                local tagFactor=settings.nameTagSize=="Tiny" and .82 or settings.nameTagSize=="Medium" and 1.16 or 1
+                local distanceFactor=math.clamp(1-c.distance/70,.76,1)
+                local tagScale=tagFactor*distanceFactor
+                r.billboard.Size=UDim2.fromOffset(math.floor(100*tagScale),math.floor(24*tagScale))
+                r.name.TextSize=math.max(8,math.floor(10*tagScale+.5))
+                r.stats.TextSize=math.max(8,math.floor(9*tagScale+.5))
                 r.outline.Visible=settings.dummyESP
                 r.billboard.Enabled=settings.dummyNames
                 local name
                 if typeof(e.model)=="Instance" and type(M.Config.world.nametagNameAttribute)=="string" then
                     name=e.model:GetAttribute(M.Config.world.nametagNameAttribute)
                 end
-                r.name.Text=type(name)=="string" and name~="" and name or "Training dummy"
-                r.stats.Text=string.format("%d HP   |   %.1f blk",math.ceil(e.health),c.distance)
+                r.name.Text=type(name)=="string" and name~="" and name or "Dummy"
+                r.stats.Text=string.format("%d HP · %.1f",math.ceil(e.health),c.distance)
             end
             for id,r in pairs(records) do
                 if not seen[id] then r.part:Destroy();records[id]=nil end
@@ -2957,9 +2673,6 @@ do
                 Size=Vector3.new(block,block,block)*1.045,Transparency=0.48,AlwaysOnTop=true,ZIndex=1})
             effects[#effects+1]={anchor=anchor,box=box,started=time(),center=center}
         end
-        utility.flashPracticeCell=function(cell)
-            if settings.placeEffect then flash(cell) end
-        end
         local function readModel(model)
             if not model:IsA("Model") then return end
             local cell=model:GetAttribute("cell")
@@ -2967,7 +2680,7 @@ do
             return cell,model.Name,model:GetAttribute("blockState")
         end
         local function remember(w,model)
-            if not settings.placeEffect and not utility.guideActive then return end
+            if not settings.placeEffect then return end
             local cell,name,state=readModel(model)
             if not cell then return end
             local k=key(cell)
@@ -2983,7 +2696,6 @@ do
             if not p or time()>p.expires or name~=p.name or state~=p.state then return end
             w.pending[k]=nil
             if settings.placeEffect then flash(cell) end
-            if utility.guideActive and utility.onGuidePlacement then utility.onGuidePlacement(cell,name) end
         end
         local function attach(w,child,includeExisting)
             local predicted=child.Name=="PredictedBlocks"
@@ -3023,7 +2735,7 @@ do
             local now=time()
             for _,w in pairs(worlds) do
                 for k,p in pairs(w.pending) do
-                    if (not settings.placeEffect and not utility.guideActive) or p.expires<now then w.pending[k]=nil end
+                    if not settings.placeEffect or p.expires<now then w.pending[k]=nil end
                 end
             end
             for i=#effects,1,-1 do
@@ -3039,7 +2751,6 @@ do
             end
         end)
         gui.Destroying:Connect(function()
-            utility.flashPracticeCell=nil
             conn:Disconnect();added:Disconnect();removed:Disconnect()
             for world in pairs(worlds) do detachWorld(world) end
             folder:Destroy()
@@ -3137,5 +2848,5 @@ do
     if not ok then warn("[LUCID Jump Particles startup]",err) end
 end
 
-scopeLabel.Text="READY  8.8"
-print("[LUCID 8.8] Core and visuals initialized")
+scopeLabel.Text="READY  8.9"
+print("[LUCID 8.9] Core and visuals initialized")
