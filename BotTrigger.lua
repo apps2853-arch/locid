@@ -1,6 +1,6 @@
 -- Standalone practice-dummy trigger. Run after the client has initialized.
 -- Practice-only aim and trigger for dummy entities; never selects player entities.
--- v9.3: four original mace models, sky ribbons, wet surfaces and a terrain palette.
+-- v9.4: original totem relics, refined sword silhouettes and animated dummy target markers.
 local RS = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -244,12 +244,12 @@ glass(utility.layoutReset,7,0.15)
 
 local settings = {
     weather = "Off", shader = "Off", sky = "Default", swing = "Classic",
-    swordSkin="Default",maceSkin="Default",glintColor="Off",glintSpeed="Normal",nameTagSize="Compact",
+    swordSkin="Default",maceSkin="Default",totemSkin="Default",glintColor="Off",glintSpeed="Normal",nameTagSize="Compact",
     worldFog="Off",fogColor="Mist",waterStyle="Off",ambientGlow="Off",glowIntensity="Soft",
     blockOutline=false,outlineColor="Theme",outlineStyle="Pulse",outlineWidth="Normal",
     auroraSky="Off",auroraIntensity="Soft",wetGround=false,wetDensity="Normal",
     worldPalette="Off",paletteStrength="Soft",jumpDensity="Normal",
-    placeDuration="Normal",scanColor="Theme",dummyColor="Theme",watermarkStyle="FPS",hudSize="Normal",
+    placeDuration="Normal",scanColor="Theme",targetStyle="Scanner",targetSpeed="Normal",dummyColor="Theme",watermarkStyle="FPS",hudSize="Normal",
     elytraButtonSize="Normal",windButtonSize="Normal",
     esp = false, worldParticles=true, worldParticleDensity="Normal", jumpParticles=false, dummyESP=false, dummyNames=false, placeEffect=true, hand = "Main",
     Main = {x=0,y=0,z=0,size=1,pitch=0,yaw=0,roll=0},
@@ -318,7 +318,7 @@ cycleRow(visualPage,"Particle density","worldParticleDensity",{"Light","Normal",
 cycleRow(visualPage, "Atmosphere", "weather", {"Off","Winter","Spring","Heavy Rain"}, 74, 27, worldChanged)
 cycleRow(visualPage, "Shaders", "shader", {"Off","Cinematic","Vibrant","Soft","Night"}, 104, 27, worldChanged)
 cycleRow(visualPage, "Sky", "sky", {"Default","Day","Sunset","Night"}, 134, 27, worldChanged)
-local espButton, _, paintESP = createSwitch(visualPage, "Scan ring", "", 164, 27)
+local espButton, _, paintESP = createSwitch(visualPage, "Target ESP", "Visible practice target", 164, 27)
 local wmButton, _, paintWatermark = createSwitch(visualPage, "Watermark", "", 194, 27)
 local hudButton, _, paintHud = createSwitch(visualPage, "Target HUD", "", 224, 27)
 do
@@ -353,7 +353,9 @@ cycleRow(visualPage,"World Palette","worldPalette",{"Off","Pastel","Twilight","A
 cycleRow(visualPage,"Palette strength","paletteStrength",{"Soft","Bold"},970,27)
 cycleRow(visualPage,"Jump density","jumpDensity",{"Light","Normal","Dense"},1030,27)
 cycleRow(visualPage,"Place fade","placeDuration",{"Fast","Normal","Slow"},1060,27)
-cycleRow(visualPage,"Scan color","scanColor",{"Theme","White","Cyan","Pink","Gold","Rainbow"},1090,27)
+cycleRow(visualPage,"Target style","targetStyle",{"Scanner","Crystals","Lightning","Diamond"},1090,27)
+cycleRow(visualPage,"Target speed","targetSpeed",{"Slow","Normal","Fast"},1120,27)
+cycleRow(visualPage,"Target color","scanColor",{"Theme","White","Cyan","Pink","Gold","Rainbow"},1090,27)
 cycleRow(visualPage,"Dummy box color","dummyColor",{"Theme","White","Cyan","Pink","Gold","Rainbow"},1120,27)
 cycleRow(visualPage,"Watermark detail","watermarkStyle",{"FPS","Logo only"},1150,27)
 cycleRow(visualPage,"HUD size","hudSize",{"Small","Normal","Large"},1180,27,function() if utility.refreshLayout then utility.refreshLayout() end end)
@@ -416,6 +418,7 @@ previewButton.BackgroundColor3=palette.accentDark
 previewButton.BackgroundTransparency=0.25
 cycleRow(vmPage,"Sword skin","swordSkin",{"Default","Prism","Katana","Obsidian","Frostbite","Void Fang","Solar"},344,27)
 cycleRow(vmPage,"Mace skin","maceSkin",{"Default","Astral","Ironclad","Glacier","Regal"},374,27)
+cycleRow(vmPage,"Totem skin","totemSkin",{"Default","Astral","Ironclad","Glacier","Regal","Void"},404,27)
 cycleRow(vmPage,"Custom glint","glintColor",{"Off","Violet","Cyan","Pink","Gold","Rainbow","Emerald","Crimson","Pearl","Aurora","Sunset"},374,27)
 cycleRow(vmPage,"Glint speed","glintSpeed",{"Normal","Slow","Fast"},404,27)
 local vmStatus=label(vmPage,"Waiting for viewmodel",10,UDim2.fromOffset(2,435),UDim2.new(1,-8,0,20),palette.muted)
@@ -550,7 +553,7 @@ do
         {"Wet Ground",{"Puddle density"}},
         {"World Palette",{"World Palette","Palette strength"}},
         {"Jump particles",{"Jump density"}},{"Place Effect",{"Place fade"}},
-        {"Scan ring",{"Scan color"}},{"Dummy ESP",{"Dummy box color"}},
+        {"Target ESP",{"Target style","Target color","Target speed"}},{"Dummy ESP",{"Dummy box color"}},
         {"Dummy NameTags",{"NameTag size"}},{"Watermark",{"Watermark detail"}},{"Target HUD",{"HUD size"}},
     })
     arrange(vmPage,{
@@ -558,6 +561,7 @@ do
         {"Swing",{"Swing","Preview swing"}},
         {"Sword skin",{"Sword skin"}},
         {"Mace skin",{"Mace skin"}},
+        {"Totem skin",{"Totem skin"},"Main hand / offhand"},
         {"Custom glint",{"Custom glint","Glint speed"},"Pulse only"},
     })
 end
@@ -2249,81 +2253,193 @@ do
         return result
     end
     -- Original local geometry; no external meshes or game assets are copied.
-    -- It follows only the verified native main-hand model, never a world item.
-    local cosmeticModel,cosmeticStyle,cosmeticCamera,cosmeticSource,skinAnchor=nil,nil,nil,nil,nil
-    local skinUp,skinBack=nil,nil
-    local skinPieces={}
+    -- It follows only verified held camera models, never a world item.
+    local skins={Main={pieces={}},Offhand={pieces={}}}
     local glint=nil
     local appearanceSaved={}
     local colors={Violet=Color3.fromRGB(177,111,255),Cyan=Color3.fromRGB(79,237,255),
         Pink=Color3.fromRGB(255,104,181),Gold=Color3.fromRGB(255,204,92),
         Emerald=Color3.fromRGB(72,235,137),Crimson=Color3.fromRGB(255,61,73),Pearl=Color3.fromRGB(235,240,255)}
-    local skinDefinitions={
-        Prism={
-            {{0,-.37,0},{.085,.25,.085},Color3.fromRGB(29,35,48),"Metal"},
-            {{0,-.46,0},{.12,.08,.105},Color3.fromRGB(137,224,255),"Metal"},
-            {{0,-.22,0},{.31,.051,.105},Color3.fromRGB(59,89,118),"Metal"},
-            {{0,.09,0},{.17,.60,.068},Color3.fromRGB(88,190,224),"Metal"},
-            {{0,.12,-.042},{.078,.58,.023},Color3.fromRGB(206,250,255),"Neon"},
-            {{0,.42,0},{.125,.125,.061},Color3.fromRGB(158,239,255),"Metal",45},
-            {{-.101,-.21,0},{.055,.10,.079},Color3.fromRGB(185,245,255),"Neon",-28},
-            {{.101,-.21,0},{.055,.10,.079},Color3.fromRGB(185,245,255),"Neon",28},
-        },
-        Katana={
-            {{0,-.37,0},{.064,.26,.068},Color3.fromRGB(29,25,32),"SmoothPlastic"},
-            {{0,-.46,0},{.084,.055,.077},Color3.fromRGB(177,141,83),"Metal"},
-            {{0,-.22,0},{.20,.042,.145},Color3.fromRGB(195,153,79),"Metal"},
-            {{0,.075,0},{.085,.56,.035},Color3.fromRGB(188,196,211),"Metal"},
-            {{.044,.075,0},{.018,.56,.035},Color3.fromRGB(241,246,255),"Metal"},
-            {{.015,.40,0},{.084,.12,.034},Color3.fromRGB(188,196,211),"Metal",-12},
-            {{.035,.467,0},{.052,.072,.026},Color3.fromRGB(241,246,255),"Metal",-25},
-            {{0,-.34,.036},{.054,.055,.010},Color3.fromRGB(177,141,83),"Metal",45},
-            {{0,-.42,.036},{.054,.055,.010},Color3.fromRGB(177,141,83),"Metal",45},
-        },
-        Obsidian={
-            {{0,-.38,0},{.105,.25,.095},Color3.fromRGB(31,25,40),"Metal"},
-            {{0,-.475,0},{.14,.065,.11},Color3.fromRGB(126,91,178),"Metal"},
-            {{0,-.22,0},{.34,.075,.11},Color3.fromRGB(47,39,62),"Metal"},
-            {{0,.09,0},{.24,.60,.088},Color3.fromRGB(35,31,43),"Metal"},
-            {{-.122,.09,0},{.029,.58,.08},Color3.fromRGB(153,89,233),"Neon"},
-            {{.122,.09,0},{.029,.58,.08},Color3.fromRGB(153,89,233),"Neon"},
-            {{0,.13,-.049},{.038,.43,.018},Color3.fromRGB(203,144,255),"Neon"},
-            {{0,.423,0},{.17,.17,.075},Color3.fromRGB(69,53,92),"Metal",45},
-        },
-        Frostbite={
-            {{0,-.375,0},{.083,.26,.085},Color3.fromRGB(28,53,76),"Metal"},
-            {{0,-.48,0},{.105,.075,.105},Color3.fromRGB(131,204,245),"Metal",45},
-            {{0,-.23,0},{.27,.048,.095},Color3.fromRGB(126,185,219),"Metal"},
-            {{0,.072,0},{.19,.54,.065},Color3.fromRGB(141,205,238),"Metal"},
-            {{-.10,.115,0},{.054,.45,.065},Color3.fromRGB(221,253,255),"Neon",-6},
-            {{.10,.115,0},{.054,.45,.065},Color3.fromRGB(221,253,255),"Neon",6},
-            {{0,.362,0},{.155,.155,.06},Color3.fromRGB(189,240,255),"Metal",45},
-            {{0,.458,0},{.085,.085,.045},Color3.fromRGB(240,255,255),"Neon",45},
-            {{0,-.213,.054},{.072,.072,.022},Color3.fromRGB(215,253,255),"Neon",45},
-        },
-        ["Void Fang"]={
-            {{0,-.375,0},{.09,.255,.07},Color3.fromRGB(25,28,40),"Metal"},
-            {{0,-.48,0},{.115,.065,.09},Color3.fromRGB(98,118,155),"Metal",45},
-            {{-.02,-.22,0},{.29,.061,.09},Color3.fromRGB(35,42,66),"Metal",-12},
-            {{-.04,.035,0},{.16,.47,.075},Color3.fromRGB(35,42,66),"Metal",-15},
-            {{.075,.30,0},{.155,.28,.072},Color3.fromRGB(49,58,87),"Metal",-29},
-            {{.15,.445,0},{.095,.092,.055},Color3.fromRGB(99,216,218),"Neon",45},
-            {{-.095,.035,.043},{.026,.38,.018},Color3.fromRGB(70,212,214),"Neon",-15},
-            {{.024,.30,.043},{.024,.23,.018},Color3.fromRGB(94,235,219),"Neon",-29},
-            {{-.13,-.19,0},{.055,.16,.09},Color3.fromRGB(110,153,190),"Metal",-30},
-        },
-        Solar={
-            {{0,-.38,0},{.07,.26,.075},Color3.fromRGB(48,43,32),"SmoothPlastic"},
-            {{0,-.48,0},{.106,.075,.105},Color3.fromRGB(240,186,61),"Metal",45},
-            {{0,-.22,0},{.35,.055,.10},Color3.fromRGB(197,132,34),"Metal"},
-            {{-.15,-.185,0},{.06,.105,.10},Color3.fromRGB(244,202,99),"Metal",-30},
-            {{.15,-.185,0},{.06,.105,.10},Color3.fromRGB(244,202,99),"Metal",30},
-            {{0,.09,0},{.135,.58,.055},Color3.fromRGB(217,180,77),"Metal"},
-            {{0,.11,.033},{.043,.55,.013},Color3.fromRGB(255,241,172),"Neon"},
-            {{0,.401,0},{.105,.105,.052},Color3.fromRGB(252,223,131),"Metal",45},
-            {{0,-.22,.057},{.065,.065,.02},Color3.fromRGB(255,247,205),"Neon",45},
-        },
-    }
+    -- Original layered silhouettes with wrapped grips, sculpted guards and
+    -- three-dimensional metal bevels. All coordinates are normalized to the held item.
+    local skinDefinitions,totemDefinitions=(function()
+        local swords,totems={},{}
+        local function c(r,g,b) return Color3.fromRGB(r,g,b) end
+        local function add(list,p,s,color,material,rot,shape)
+            list[#list+1]={p,s,color,material,rot or 0,shape}
+        end
+        local function strip(list,x1,y1,x2,y2,z,width,depth,color,material)
+            local dx,dy=x2-x1,y2-y1
+            add(list,{(x1+x2)/2,(y1+y2)/2,z},{width,math.sqrt(dx*dx+dy*dy)+.006,depth},
+                color,material,math.deg(math.atan2(-dx,dy)))
+        end
+        local function grip(list,base,trim,wrap,width)
+            width=width or .07
+            add(list,{0,-.344,0},{width,.232,width},base,"SmoothPlastic")
+            add(list,{0,-.465,0},{.047,width*1.65,width*1.65},trim,"Metal",{0,0,90},"Cylinder")
+            add(list,{0,-.223,0},{.035,width*1.55,width*1.55},trim,"Metal",{0,0,90},"Cylinder")
+            for i=0,5 do
+                add(list,{0,-.433+i*.035,0},{.011,width*1.18,width*1.18},wrap,"Metal",{0,0,90},"Cylinder")
+            end
+        end
+        local function gem(list,x,y,z,size,color)
+            add(list,{x,y,z},{size,size,size*.6},color,"Glass",{0,0,45})
+            add(list,{x,y,z},{size*.48,size*.48,size*.66},color:Lerp(c(255,255,255),.35),"Neon",45)
+        end
+        local function guard(list,w,metal,trim,stone,sweep)
+            add(list,{0,-.196,0},{w*.68,.046,.09},metal,"Metal")
+            for _,side in ipairs({-1,1}) do
+                strip(list,side*w*.19,-.196,side*w*.51,-.196+(sweep or .045),0,.05,.083,metal,"Metal")
+                strip(list,side*w*.19,-.174,side*w*.52,-.174+(sweep or .045),0,.014,.091,trim,"Metal")
+                add(list,{side*w*.51,-.196+(sweep or .045),0},{.051,.053,.085},trim,"Metal",45)
+            end
+            for _,z in ipairs({-.051,.051}) do gem(list,0,-.19,z,.067,stone) end
+        end
+        -- A stepped, beveled blade profile. Thin stacked terraces give the
+        -- silhouette a pronounced taper while narrow edge rails catch the light.
+        local function blade(list,profile,depth,body,edge,core,glow)
+            for i=1,#profile-1 do
+                local a,b=profile[i],profile[i+1]
+                local h=b[1]-a[1]
+                local n=math.max(1,math.ceil(h/.046))
+                for j=0,n-1 do
+                    local t=(j+.5)/n
+                    local y=a[1]+h*t
+                    local x=a[2]+(b[2]-a[2])*t
+                    local w=a[3]+(b[3]-a[3])*t
+                    add(list,{x,y,0},{math.max(.009,w*2),h/n+.001,depth*.62},body,"Metal")
+                    if w>.022 then
+                        add(list,{x,y,0},{w*1.40,h/n+.001,depth},core,"Metal")
+                    end
+                end
+                for _,side in ipairs({-1,1}) do
+                    strip(list,a[2]+side*a[3],a[1],b[2]+side*b[3],b[1],0,.012,depth*.68,edge,"Metal")
+                    if glow then
+                        for _,z in ipairs({-depth*.51,depth*.51}) do
+                            strip(list,a[2]+side*a[3]*.28,a[1]+.003,b[2]+side*b[3]*.28,b[1]-.003,z,.008,.008,glow,"Neon")
+                        end
+                    end
+                end
+            end
+        end
+        local p={};grip(p,c(26,42,59),c(156,221,240),c(72,137,171))
+        guard(p,.31,c(47,94,127),c(167,235,255),c(92,237,255),.065)
+        blade(p,{{-.17,0,.074},{-.075,0,.104},{.235,0,.086},{.365,0,.058},{.49,0,.004}},.072,
+            c(48,117,166),c(194,244,255),c(87,179,220),c(130,242,255))
+        swords.Prism=p
+        p={};grip(p,c(19,21,30),c(188,151,83),c(105,83,56),.065)
+        add(p,{0,-.205,0},{.048,.195,.16},c(179,142,75),"Metal",{0,0,90},"Cylinder")
+        add(p,{0,-.186,0},{.022,.114,.10},c(226,199,147),"Metal",{0,0,90},"Cylinder")
+        blade(p,{{-.175,0,.054},{.08,.005,.046},{.28,.029,.039},{.405,.062,.032},{.49,.113,.003}},.043,
+            c(105,118,144),c(242,246,255),c(184,197,214))
+        for _,z in ipairs({-.023,.023}) do
+            for i=0,2 do add(p,{0,-.411+i*.055,z},{.031,.031,.013},c(215,176,112),"Metal",45) end
+        end
+        swords.Katana=p
+        p={};grip(p,c(23,18,33),c(113,81,158),c(71,44,114),.09)
+        guard(p,.36,c(39,29,53),c(130,82,199),c(200,114,255),-.062)
+        blade(p,{{-.17,0,.083},{-.08,0,.125},{.19,0,.115},{.37,0,.087},{.49,0,.004}},.095,
+            c(24,22,32),c(141,90,201),c(49,38,64),c(170,93,255))
+        for _,s in ipairs({-1,1}) do
+            add(p,{s*.124,-.07,0},{.043,.18,.073},c(75,45,111),"Metal",s*26)
+            gem(p,0,.11,s*.052,.05,c(202,109,255))
+        end
+        swords.Obsidian=p
+        p={};grip(p,c(21,46,68),c(175,223,248),c(79,142,179))
+        guard(p,.29,c(87,152,187),c(216,246,255),c(130,230,255),.075)
+        blade(p,{{-.17,0,.065},{-.03,0,.108},{.18,.012,.09},{.31,-.011,.065},{.49,0,.005}},.072,
+            c(94,159,201),c(220,252,255),c(164,218,237),c(203,250,255))
+        for _,s in ipairs({-1,1}) do
+            add(p,{s*.11,-.04,0},{.044,.18,.047},c(165,232,255),"Glass",-s*31)
+            add(p,{s*.079,.34,0},{.037,.123,.039},c(202,244,255),"Glass",s*23)
+        end
+        swords.Frostbite=p
+        p={};grip(p,c(19,30,39),c(96,159,172),c(51,78,100))
+        guard(p,.32,c(30,48,62),c(96,187,190),c(78,245,219),-.045)
+        blade(p,{{-.17,-.03,.073},{-.04,-.055,.084},{.15,-.025,.105},{.31,.064,.082},{.43,.144,.043},{.49,.19,.003}},.079,
+            c(24,35,51),c(91,225,209),c(49,80,94),c(83,235,209))
+        add(p,{-.137,-.09,0},{.043,.19,.07},c(74,146,158),"Metal",-32)
+        add(p,{-.122,.052,0},{.023,.13,.048},c(102,234,212),"Neon",-24)
+        swords["Void Fang"]=p
+        p={};grip(p,c(48,34,25),c(240,190,75),c(135,91,41))
+        guard(p,.35,c(159,101,28),c(255,224,132),c(255,188,65),.058)
+        blade(p,{{-.17,0,.067},{-.06,0,.089},{.235,0,.073},{.37,0,.051},{.49,0,.004}},.064,
+            c(168,111,35),c(255,230,158),c(234,183,74),c(255,231,124))
+        for _,z in ipairs({-.04,.04}) do
+            add(p,{0,-.045,z},{.07,.07,.02},c(255,211,113),"Metal",45)
+            gem(p,0,-.045,z,.043,c(255,241,168))
+        end
+        swords.Solar=p
+        -- Five miniature original relics: each has its own three-dimensional
+        -- silhouette; matching weapon palettes are shared, not copied assets.
+        local function pedestal(list,metal,trim)
+            add(list,{0,-.39,0},{.09,.29,.21},metal,"Metal",{0,0,90},"Cylinder")
+            add(list,{0,-.45,0},{.04,.34,.25},trim,"Metal",{0,0,90},"Cylinder")
+            add(list,{0,-.305,0},{.06,.22,.17},trim,"Metal",{0,0,90},"Cylinder")
+        end
+        local function idol(list,metal,trim,core)
+            pedestal(list,metal,trim)
+            add(list,{0,-.12,0},{.29,.34,.18},metal,"Metal",45)
+            add(list,{0,.17,0},{.24,.23,.22},trim,"Metal",45)
+            for _,z in ipairs({-.115,.115}) do gem(list,0,.16,z,.14,core) end
+        end
+        p={};pedestal(p,c(48,79,103),c(170,224,245))
+        add(p,{0,-.105,0},{.22,.39,.18},c(65,118,153),"Metal",45)
+        add(p,{0,.15,0},{.31,.31,.31},c(77,154,215),"Glass",0,"Ball")
+        add(p,{0,.15,0},{.19,.19,.19},c(136,244,255),"Neon",0,"Ball")
+        for i=0,7 do
+            local a=i*math.pi/4
+            add(p,{math.cos(a)*.194,.15,math.sin(a)*.194},{.039,.26,.043},c(169,211,240),"Metal",{0,-math.deg(a),0})
+        end
+        for _,s in ipairs({-1,1}) do
+            strip(p,s*.10,-.18,s*.32,.045,0,.075,.09,c(126,199,233),"Metal")
+            strip(p,s*.32,.045,s*.27,.33,0,.055,.076,c(185,235,250),"Metal")
+            gem(p,s*.27,.35,0,.08,c(99,244,255))
+        end
+        totems.Astral=p
+        p={};idol(p,c(53,53,68),c(131,139,159),c(249,70,89))
+        add(p,{0,.29,0},{.245,.064,.24},c(65,68,82),"Metal")
+        for _,s in ipairs({-1,1}) do
+            add(p,{s*.235,.02,0},{.21,.23,.22},c(64,68,85),"Metal",s*17)
+            add(p,{s*.295,.035,0},{.095,.26,.25},c(124,130,148),"Metal",s*17)
+            add(p,{s*.235,.02,-.128},{.052,.17,.025},c(246,76,86),"Neon",s*18)
+            add(p,{s*.235,.02,.128},{.052,.17,.025},c(246,76,86),"Neon",s*18)
+            add(p,{s*.12,-.24,0},{.10,.14,.19},c(94,100,121),"Metal")
+        end
+        totems.Ironclad=p
+        p={};pedestal(p,c(69,118,155),c(176,221,245))
+        add(p,{0,-.10,0},{.25,.36,.25},c(105,182,226),"Glass",{0,45,0})
+        add(p,{0,.15,0},{.24,.40,.22},c(173,233,255),"Glass",{0,45,13})
+        add(p,{0,.23,0},{.10,.34,.10},c(215,250,255),"Neon",{0,45,13})
+        for _,s in ipairs({-1,1}) do
+            add(p,{s*.23,.01,0},{.13,.37,.13},c(128,215,246),"Glass",{0,45,-s*27})
+            add(p,{s*.22,-.13,0},{.10,.095,.15},c(184,230,255),"Metal",s*18)
+            gem(p,s*.19,.28,0,.084,c(219,250,255))
+        end
+        totems.Glacier=p
+        p={};idol(p,c(165,117,38),c(241,194,88),c(203,43,76))
+        for _,s in ipairs({-1,1}) do
+            for i=0,3 do
+                strip(p,s*.09,-.12+i*.055,s*(.33-i*.032),.08+i*.087,0,.056,.11,c(228+i*6,174+i*9,67+i*8),"Metal")
+            end
+            gem(p,s*.235,.11,-.065,.07,c(213,52,81));gem(p,s*.235,.11,.065,.07,c(213,52,81))
+        end
+        add(p,{0,.324,0},{.19,.06,.19},c(240,196,98),"Metal",45)
+        gem(p,0,.40,0,.10,c(239,65,95))
+        totems.Regal=p
+        p={};pedestal(p,c(26,30,50),c(106,83,160))
+        add(p,{0,-.13,0},{.22,.37,.19},c(37,34,63),"Metal",45)
+        gem(p,0,.10,0,.27,c(165,81,250))
+        for _,s in ipairs({-1,1}) do
+            strip(p,s*.07,-.24,s*.27,-.015,0,.08,.105,c(56,44,83),"Metal")
+            strip(p,s*.27,-.015,s*.31,.22,0,.065,.095,c(76,53,119),"Metal")
+            strip(p,s*.31,.22,s*.16,.39,0,.055,.075,c(122,72,187),"Metal")
+            strip(p,s*.29,.015,s*.30,.22,-.05,.014,.019,c(192,102,255),"Neon")
+            gem(p,s*.16,.39,0,.078,c(165,96,255))
+        end
+        totems.Void=p
+        return swords,totems
+    end)()
     -- Four original 3D mace silhouettes, with radial details and distinct
     -- metal/crystal palettes. Definitions use the native held item's scale.
     local maceDefinitions=(function()
@@ -2420,42 +2536,44 @@ do
         end
         table.clear(appearanceSaved)
     end
-    local function clearSkin()
-        if cosmeticModel then cosmeticModel:Destroy() end
-        cosmeticModel,cosmeticStyle,cosmeticCamera,cosmeticSource,skinAnchor=nil,nil,nil,nil,nil
-        skinUp,skinBack=nil,nil
-        table.clear(skinPieces)
+    local function clearSkin(state)
+        if state.model then state.model:Destroy() end
+        state.model,state.style,state.camera,state.source,state.anchor,state.kind=nil,nil,nil,nil,nil,nil
+        state.up,state.back=nil,nil
+        table.clear(state.pieces)
     end
     local function clearGlint()
         if glint then glint:Destroy();glint=nil end
     end
     local function clearCosmetics()
-        restoreAppearance();clearSkin();clearGlint()
+        restoreAppearance()
+        for _,state in pairs(skins) do clearSkin(state) end
+        clearGlint()
     end
-    local function buildSkin(camera,style,source,definition,kind)
-        clearSkin()
-        cosmeticModel=make("Model",camera,{Name=kind=="mace" and "LucidOriginalMace" or "LucidOriginalSword"})
-        cosmeticStyle,cosmeticCamera,cosmeticSource=style,camera,source
+    local function buildSkin(state,camera,style,source,definition,kind)
+        clearSkin(state)
+        local name=({mace="LucidOriginalMace",sword="LucidOriginalSword",totem="LucidOriginalTotem"})[kind]
+        state.model=make("Model",camera,{Name=name})
+        state.style,state.camera,state.source,state.kind=style,camera,source,kind
         for _,def in ipairs(definition) do
-            local part=make("Part",cosmeticModel,{Name="CosmeticDetail",Anchored=true,CanCollide=false,CanQuery=false,CanTouch=false,
+            local part=make("Part",state.model,{Name="CosmeticDetail",Anchored=true,CanCollide=false,CanQuery=false,CanTouch=false,
                 CastShadow=false,Material=Enum.Material[def[4]],Color=def[3],Size=Vector3.new(.01,.01,.01),
                 Shape=Enum.PartType[def[6] or "Block"],Transparency=def[4]=="Glass" and .22 or 0})
             local x,y,z=0,0,0
-            if type(def[5])=="table" then x,y,z=table.unpack(def[5])
-            else z=def[5] or 0 end
-            skinPieces[#skinPieces+1]={part=part,offset=Vector3.new(table.unpack(def[1])),size=Vector3.new(table.unpack(def[2])),
+            if type(def[5])=="table" then x,y,z=table.unpack(def[5]) else z=def[5] or 0 end
+            state.pieces[#state.pieces+1]={part=part,offset=Vector3.new(table.unpack(def[1])),size=Vector3.new(table.unpack(def[2])),
                 rotation=CFrame.Angles(math.rad(x),math.rad(y),math.rad(z)),baseColor=def[3]}
         end
     end
-    local function heldItemFrame(parts,camera)
-        local anchor=skinAnchor
+    local function heldItemFrame(state,parts,camera)
+        local anchor=state.anchor
         if not anchor or not anchor.Parent or not table.find(parts,anchor) then
             local best=-1
             for _,part in ipairs(parts) do
                 local score=part.Size.X+part.Size.Y+part.Size.Z
                 if score>best then anchor,best=part,score end
             end
-            skinAnchor=anchor;skinUp,skinBack=nil,nil
+            state.anchor=anchor;state.up,state.back=nil,nil
         end
         if not anchor then return end
         local minimum,maximum=nil,nil
@@ -2469,19 +2587,27 @@ do
         end
         if not minimum then return end
         local span=maximum-minimum
-        if not skinUp then
+        if not state.up then
             local axes={{v=Vector3.new(1,0,0),size=span.X},{v=Vector3.new(0,1,0),size=span.Y},{v=Vector3.new(0,0,1),size=span.Z}}
             table.sort(axes,function(a,b) return a.size>b.size end)
             local desired=anchor.CFrame:VectorToObjectSpace(camera.CFrame.UpVector-camera.CFrame.RightVector*.55)
-            local function signed(axis) return axis*(axis:Dot(desired)>=0 and 1 or -1) end
-            skinUp=signed(axes[1].v)
-            if axes[2].size>axes[1].size*.60 then skinUp=(skinUp+signed(axes[2].v)).Unit end
-            skinBack=axes[3].v
-            if anchor.CFrame:VectorToWorldSpace(skinBack):Dot(camera.CFrame.LookVector)>0 then skinBack=-skinBack end
+            if state.kind=="totem" then
+                -- Unlike diagonal weapon sprites, a relic must stay upright.
+                desired=anchor.CFrame:VectorToObjectSpace(camera.CFrame.UpVector)
+                local a,b=axes[1].v,axes[2].v
+                state.up=math.abs(a:Dot(desired))>=math.abs(b:Dot(desired)) and a or b
+                state.up=state.up*(state.up:Dot(desired)>=0 and 1 or -1)
+            else
+                local function signed(axis) return axis*(axis:Dot(desired)>=0 and 1 or -1) end
+                state.up=signed(axes[1].v)
+                if axes[2].size>axes[1].size*.60 then state.up=(state.up+signed(axes[2].v)).Unit end
+            end
+            state.back=axes[3].v
+            if anchor.CFrame:VectorToWorldSpace(state.back):Dot(camera.CFrame.LookVector)>0 then state.back=-state.back end
         end
-        local right=skinUp:Cross(skinBack).Unit
-        local length=math.clamp(skinUp:Abs():Dot(span)*.88,.08,6)
-        return anchor.CFrame*CFrame.fromMatrix((minimum+maximum)/2,right,skinUp,skinBack),length
+        local right=state.up:Cross(state.back).Unit
+        local length=math.clamp(state.up:Abs():Dot(span)*.88,.08,6)
+        return anchor.CFrame*CFrame.fromMatrix((minimum+maximum)/2,right,state.up,state.back),length
     end
     local function glintColor(now)
         local speed=settings.glintSpeed=="Slow" and .55 or settings.glintSpeed=="Fast" and 2 or 1
@@ -2491,35 +2617,90 @@ do
         elseif settings.glintColor=="Sunset" then color=Color3.fromRGB(255,171,68):Lerp(Color3.fromRGB(238,85,155),.5+.5*math.sin(now*speed*1.7)) end
         return color,speed
     end
-    local function drawCosmetics(main,camera)
+    local function getOffhandModel(vm,main,info,camera)
+        if not info or info.kind~="totem" then return nil end
+        -- Only accept an actual held model: never hide an arm or unrelated
+        -- camera geometry. If the native API supplies an explicit other hand,
+        -- prefer it; otherwise use the unique item sibling or a named match.
+        local function eligible(model)
+            return typeof(model)=="Instance" and (model:IsA("Model") or model:IsA("BasePart"))
+                and model:IsDescendantOf(vm) and model~=main
+                and (not main or (not main:IsDescendantOf(model) and not model:IsDescendantOf(main)))
+                and model.Name~="Arm" and model.Name~="LeftArm"
+                and not model:FindFirstChild("Arm",true) and not model:FindFirstChild("LeftArm",true)
+                and #gatherParts(model)>0
+        end
+        if M.Viewmodel.getShownItemModel then
+            local ok,shown=pcall(M.Viewmodel.getShownItemModel,"offhand")
+            if ok and type(shown)=="table" and eligible(shown.model) then return shown.model end
+        end
+        local exact,unique,count=nil,nil,0
+        for _,group in ipairs(vm:GetChildren()) do
+            if eligible(group) then
+                local name=string.lower(group.Name)
+                local matched=name:find("totem",1,true)~=nil
+                if not matched and info.heldModel then
+                    matched=name==string.lower(info.heldModel)
+                    if not matched then matched=group:FindFirstChild(info.heldModel,true)~=nil end
+                end
+                if matched then
+                    if exact then return nil end
+                    exact=group
+                end
+                -- The existing viewmodel uses sibling held-item models. When
+                -- main is empty, do not infer a hand from an ambiguous group.
+                if main then unique=group;count=count+1
+                elseif not M.Inventory.getSelectedItemInfo() then
+                    local parts=gatherParts(group)
+                    local x=0
+                    for _,part in ipairs(parts) do x=x+camera.CFrame:PointToObjectSpace(part.Position).X end
+                    if x/#parts<0 then unique=group;count=count+1 end
+                end
+            end
+        end
+        return exact or (count==1 and unique or nil)
+    end
+    local function renderSkin(state,source,info,camera,color,speed,now)
+        if not source or not info then clearSkin(state);return false,nil,{} end
+        local parts=gatherParts(source)
+        if #parts==0 then clearSkin(state);return false,nil,parts end
+        local style,definition
+        if info.kind=="mace" then style=settings.maceSkin;definition=maceDefinitions[style]
+        elseif info.kind=="sword" then style=settings.swordSkin;definition=skinDefinitions[style]
+        elseif info.kind=="totem" then style=settings.totemSkin;definition=totemDefinitions[style] end
+        if not definition then clearSkin(state);return false,source,parts end
+        if not state.model or state.style~=style or state.kind~=info.kind or state.camera~=camera or state.source~=source then
+            buildSkin(state,camera,style,source,definition,info.kind)
+        end
+        local cf,length=heldItemFrame(state,parts,camera)
+        if not cf then clearSkin(state);return false,source,parts end
+        local pulse=color and (.08+.20*(.5+.5*math.sin(now*speed*3))) or 0
+        for _,p in ipairs(state.pieces) do
+            p.part.Size=p.size*length
+            p.part.CFrame=cf*CFrame.new(p.offset*length)*p.rotation
+            p.part.Color=color and p.baseColor:Lerp(color,pulse) or p.baseColor
+        end
+        for _,part in ipairs(parts) do rememberProperty(part,"LocalTransparencyModifier",1) end
+        for _,child in ipairs(source:GetDescendants()) do
+            if child:IsA("SurfaceGui") then rememberProperty(child,"Enabled",false)
+            elseif child:IsA("Decal") or child:IsA("Texture") then rememberProperty(child,"Transparency",1) end
+        end
+        return true,state.model,parts
+    end
+    local function drawCosmetics(main,camera,vm)
         local info=M.Inventory.getSelectedItemInfo()
-        if not main or not info then clearSkin();clearGlint();return end
-        local parts=gatherParts(main)
-        if #parts==0 then clearSkin();clearGlint();return end
-        local style=info.kind=="mace" and settings.maceSkin or settings.swordSkin
-        local definition=info.kind=="mace" and maceDefinitions[style] or info.kind=="sword" and skinDefinitions[style] or nil
-        local custom=definition~=nil
         local now=time()
         local color,speed=glintColor(now)
-        local enchanted=info.hasGlint==true or (type(info.enchantmentLookup)=="table" and next(info.enchantmentLookup)~=nil)
-        if custom then
-            if not cosmeticModel or cosmeticStyle~=style or cosmeticCamera~=camera or cosmeticSource~=main then buildSkin(camera,style,main,definition,info.kind) end
-            local cf,length=heldItemFrame(parts,camera)
-            if not cf then clearSkin();clearGlint();return end
-            for _,p in ipairs(skinPieces) do
-                p.part.Size=p.size*length
-                p.part.CFrame=cf*CFrame.new(p.offset*length)*p.rotation
-                p.part.Color=color and p.baseColor:Lerp(color,.08+.20*(.5+.5*math.sin(now*speed*3))) or p.baseColor
-            end
-            -- Native held model is hidden locally only AFTER the replacement is positioned.
-            for _,part in ipairs(parts) do rememberProperty(part,"LocalTransparencyModifier",1) end
-            for _,child in ipairs(main:GetDescendants()) do
-                if child:IsA("SurfaceGui") then rememberProperty(child,"Enabled",false)
-                elseif child:IsA("Decal") or child:IsA("Texture") then rememberProperty(child,"Transparency",1) end
-            end
-        else clearSkin() end
-        local target=custom and cosmeticModel or main
-        if color and (custom or enchanted) then
+        local custom,target,parts=renderSkin(skins.Main,main,info,camera,color,speed,now)
+        local offInfo,offModel
+        if settings.totemSkin~="Default" and M.Items and M.Inventory.getOffhandStack_5 then
+            local stack=M.Inventory.getOffhandStack_5()
+            offInfo=stack and M.Items[stack.itemId]
+            offModel=getOffhandModel(vm,main,offInfo,camera)
+        end
+        renderSkin(skins.Offhand,offModel,offInfo,camera,color,speed,now)
+        local enchanted=info and (info.hasGlint==true or (type(info.enchantmentLookup)=="table" and next(info.enchantmentLookup)~=nil))
+        if target and color and (custom or enchanted) then
             if not glint or glint.Parent~=camera then
                 clearGlint()
                 glint=make("Highlight",camera,{Name="LucidCustomGlint",DepthMode=Enum.HighlightDepthMode.Occluded})
@@ -2528,8 +2709,6 @@ do
             glint.Adornee=target;glint.FillColor=color;glint.OutlineColor=color
             glint.FillTransparency=.82-.13*pulse;glint.OutlineTransparency=.85-.17*pulse
             if not custom then
-                -- Also tint the visible native surfaces for clients where a
-                -- first-person Highlight is culled. Restore each frame.
                 for _,part in ipairs(parts) do rememberProperty(part,"Color",part.Color:Lerp(color,.1+.13*pulse)) end
                 for _,child in ipairs(main:GetDescendants()) do
                     if child:IsA("Decal") or child:IsA("Texture") then rememberProperty(child,"Color3",child.Color3:Lerp(color,.1+.13*pulse)) end
@@ -2592,7 +2771,7 @@ do
         if not vmPage.Visible or not menuOpen then
             local mainActive=transformFor("Main")
             local offActive=transformFor("Offhand")
-            if not mainActive and not offActive and settings.swordSkin=="Default" and settings.maceSkin=="Default" and settings.glintColor=="Off" then
+            if not mainActive and not offActive and settings.swordSkin=="Default" and settings.maceSkin=="Default" and settings.totemSkin=="Default" and settings.glintColor=="Off" then
                 clearCosmetics();return
             end
         end
@@ -2647,7 +2826,7 @@ do
                 part.CFrame=newPivot*(cf.Rotation+(cf.Position-pivot)*scale)
             end
         end
-        drawCosmetics(main,camera)
+        drawCosmetics(main,camera,vm)
     end
     RunService:BindToRenderStep(RESTORE_STEP,Enum.RenderPriority.Camera.Value-2,restore)
     RunService:BindToRenderStep(RENDER_STEP,Enum.RenderPriority.Last.Value+1,function()
@@ -2671,66 +2850,124 @@ do
     initCosmeticViewmodel()
 end
 
--- Local scan ring: visible practice dummy only, normal depth-tested geometry.
--- Smooth cyclic scanning follows interpolated entity position in stud units.
+-- Depth-tested world-space effects, on the same visible practice target as
+-- before. No hitboxes, entity coordinates, targeting or attack rules are changed.
 local hudElapsed=0
-local scanFolder=make("Folder",nil,{Name="LucidPracticeScan"})
-local scanParts,scanCFrames={},{}
-local scanTarget,scanStart,scanRadius
-local SCAN_SEGMENTS=36
-for i=1,SCAN_SEGMENTS do
-    local segment=make("Part",scanFolder,{
-        Name="ScanArc", Anchored=true,CanCollide=false,CanTouch=false,CanQuery=false,CastShadow=false,
-        Material=Enum.Material.Neon,Color=palette.accent,Transparency=0.08,
-        Size=Vector3.new(0.038,0.038,0.2),
-    })
-    scanParts[i]=segment
-end
+local scanFolder=make("Folder",nil,{Name="LucidTargetESP"})
+local scanParts={}
+local scanTarget,scanStyle,scanPhase=nil,nil,0
 local function setESP(target)
     if not settings.esp or not target then
-        scanTarget=nil
+        scanTarget=nil;scanPhase=0
         scanFolder.Parent=nil
         return
     end
-    if scanTarget~=target then
-        scanTarget=target
-        scanStart=time()
-    end
+    if not scanTarget or scanTarget.id~=target.id then scanPhase=0 end
+    scanTarget=target
 end
-local function renderScan()
-    if not settings.esp or menuOpen or not scanTarget then
-        setESP(nil)
-        return
+local function renderScan(dt)
+    if not settings.esp or menuOpen or not scanTarget then setESP(nil);return end
+    if not M.Physics.isWorldLoaded() or M.Camera.isViewDetached()
+        or M.Entities.isLocalSpectating() or M.Entities.isLocalVanished() then setESP(nil);return end
+    local target=M.Entities.getEntityView(scanTarget.id)
+    if not target or target.player or not M.Entities.isDummy(target) or not M.Combat.canFight_5(target)
+        or type(target.health)~="number" or target.health<=0 or target.isInvisible or target.isVanished or target.isHidden then
+        setESP(nil);return
     end
-    local target=scanTarget
-    if M.Entities.getEntityView(target.id)~=target or target.player or not M.Entities.isDummy(target)
-        or target.health<=0 or target.isInvisible or target.isVanished or target.isHidden then
-        setESP(nil); return
-    end
+    scanTarget=target
     local scale=target.scale or 1
+    if scale<=0 then setESP(nil);return end
     local block=M.Config.studsPerBlock
     local height=M.Physics.getPoseHeight(target.pose)*scale*block
     local center=target.position*block
-    local radius=(M.Physics.PLAYER_WIDTH*0.5*scale+0.22)*block
-    local t=(time()-scanStart)*1.6
-    local progress=(1-math.cos(t*math.pi))/2
-    local y=center.Y+height*(0.035+0.93*progress)
-    local thickness=0.046
-    local length=2*radius*math.sin(math.pi/SCAN_SEGMENTS)
-    for i,part in ipairs(scanParts) do
-        local a=(i-1)/SCAN_SEGMENTS*math.pi*2
-        local b=i/SCAN_SEGMENTS*math.pi*2
-        local p0=Vector3.new(center.X+math.cos(a)*radius,y,center.Z+math.sin(a)*radius)
-        local p1=Vector3.new(center.X+math.cos(b)*radius,y,center.Z+math.sin(b)*radius)
-        if scanRadius~=radius then part.Size=Vector3.new(thickness,thickness,length*1.035) end
-        local glow=0.5+0.5*math.sin(a-t*2)
-        part.Color=utility.visualColor(settings.scanColor):Lerp(Color3.fromRGB(245,239,255),glow*0.65)
-        part.Transparency=0.08+0.15*(1-glow)
-        scanCFrames[i]=CFrame.lookAt((p0+p1)*0.5,p1)
+    local radius=(M.Physics.PLAYER_WIDTH*.5*scale+.22)*block
+    local style=settings.targetStyle
+    if scanStyle~=style then scanStyle=style;scanPhase=0 end
+    local speed=({Slow=.55,Normal=1,Fast=1.8})[settings.targetSpeed] or 1
+    scanPhase=scanPhase+math.clamp(dt or 0,0,.1)*speed
+    local phase=scanPhase
+    local base=utility.visualColor(settings.scanColor)
+    local white=Color3.fromRGB(246,247,255)
+    local used=0
+    local function piece(cf,size,color,material,transparency)
+        used=used+1
+        local part=scanParts[used]
+        if not part then
+            part=make("Part",scanFolder,{Name="TargetEffect",Anchored=true,CanCollide=false,CanTouch=false,CanQuery=false,CastShadow=false})
+            scanParts[used]=part
+        end
+        part.Size=size;part.CFrame=cf;part.Color=color
+        part.Material=material;part.Transparency=transparency
     end
-    scanRadius=radius
+    local function line(a,b,width,color,alpha)
+        if (b-a).Magnitude<.0001 then return end
+        piece(CFrame.lookAt((a+b)*.5,b),Vector3.new(width,width,(b-a).Magnitude*1.025),color,Enum.Material.Neon,alpha or .09)
+    end
+    if style=="Crystals" then
+        local r=radius*1.19
+        local size=block*scale*.13
+        for i=0,4 do
+            local angle=i*math.pi*2/5+phase*1.45
+            local y=height*(.49+.18*math.sin(phase*2+i*1.6))
+            local pos=center+Vector3.new(math.cos(angle)*r,y,math.sin(angle)*r)
+            local cf=CFrame.new(pos)*CFrame.Angles(math.sin(angle)*.26,-angle+phase,math.cos(angle)*.24)
+            local tint=base:Lerp(white,.13+.14*math.sin(angle*2))
+            piece(cf,Vector3.new(size*.84,size*1.85,size*.84),tint,Enum.Material.Glass,.18)
+            piece(cf*CFrame.new(0,size*.91,0)*CFrame.Angles(0,math.pi/4,math.pi/4),Vector3.new(size*.8,size*.8,size*.8),tint:Lerp(white,.30),Enum.Material.Glass,.15)
+            piece(cf*CFrame.new(0,-size*.91,0)*CFrame.Angles(0,math.pi/4,math.pi/4),Vector3.new(size*.8,size*.8,size*.8),base,Enum.Material.Glass,.25)
+            piece(cf,Vector3.new(size*.27,size*1.42,size*.27),base:Lerp(white,.45),Enum.Material.Neon,.06)
+        end
+    elseif style=="Lightning" then
+        -- Moving segmented electrical arcs with a bright core and faint halo.
+        local r=radius*1.17
+        for bolt=0,2 do
+            local prior
+            for i=0,8 do
+                local u=i/8
+                local a=phase*1.8+bolt*math.pi*2/3+u*1.1
+                local jitter=math.sin(i*12.7+bolt*8.2+phase*13)*.11+math.sin(i*7.9-phase*9)*.055
+                local reach=r*(1+jitter)
+                local point=center+Vector3.new(math.cos(a)*reach,height*(.035+u*.93),math.sin(a)*reach)
+                if prior then
+                    line(prior,point,.072*block,base,.68)
+                    line(prior,point,.025*block,base:Lerp(white,.58),.08)
+                end
+                prior=point
+            end
+        end
+    elseif style=="Diamond" then
+        -- A rotating 3D octahedron, with light chasing along wireframe edges.
+        local middle=center+Vector3.new(0,height*.51,0)
+        local r=radius*(1.12+.05*math.sin(phase*3))
+        local top=middle+Vector3.new(0,height*.52,0)
+        local bottom=middle-Vector3.new(0,height*.49,0)
+        local rim={}
+        for i=1,4 do
+            local a=(i-1)*math.pi/2+phase*.85
+            rim[i]=middle+Vector3.new(math.cos(a)*r,0,math.sin(a)*r)
+        end
+        for i=1,4 do
+            local glow=.5+.5*math.sin(phase*3-i*1.57)
+            local tint=base:Lerp(white,glow*.52)
+            line(top,rim[i],.025*block,tint,.08)
+            line(bottom,rim[i],.025*block,tint,.12)
+            line(rim[i],rim[i%4+1],.017*block,base,.22)
+            piece(CFrame.new(rim[i])*CFrame.Angles(0,phase,math.pi/4),Vector3.new(1,1,1)*(.055*block),tint,Enum.Material.Neon,.07)
+        end
+    else
+        local progress=(1-math.cos(phase*1.6*math.pi))/2
+        local y=center.Y+height*(.035+.93*progress)
+        for i=1,36 do
+            local a=(i-1)/36*math.pi*2
+            local b=i/36*math.pi*2
+            local p0=Vector3.new(center.X+math.cos(a)*radius,y,center.Z+math.sin(a)*radius)
+            local p1=Vector3.new(center.X+math.cos(b)*radius,y,center.Z+math.sin(b)*radius)
+            local glow=.5+.5*math.sin(a-phase*3.2)
+            line(p0,p1,.046,base:Lerp(white,glow*.65),.08+.15*(1-glow))
+        end
+    end
+    for i=used+1,#scanParts do scanParts[i].Transparency=1 end
     if scanFolder.Parent~=workspace then scanFolder.Parent=workspace end
-    workspace:BulkMoveTo(scanParts,scanCFrames,Enum.BulkMoveMode.FireCFrameChanged)
 end
 local function clearTarget()
     setESP(nil)
@@ -2785,8 +3022,11 @@ local hudConnection=RunService.RenderStepped:Connect(function(dt)
         else utility.hudWarned=false end
     end
     if scanTarget then
-        local ok=pcall(renderScan)
-        if not ok then setESP(nil) end
+        local ok,err=pcall(renderScan,dt)
+        if not ok then
+            setESP(nil)
+            if not utility.targetEffectWarned then utility.targetEffectWarned=true;warn("[LUCID Target ESP]",err) end
+        else utility.targetEffectWarned=false end
     end
 end)
 gui.Destroying:Connect(function()
@@ -3735,5 +3975,5 @@ do
     if not ok then warn("[LUCID World Palette startup]",err) end
 end
 
-scopeLabel.Text="READY  9.3"
-print("[LUCID 9.3] Core and visuals initialized")
+scopeLabel.Text="READY  9.4"
+print("[LUCID 9.4] Core and visuals initialized")
