@@ -1000,7 +1000,8 @@ local function setHealthMeter(fraction)
         meterTween=TweenService:Create(meterFill,TweenInfo.new(0.17,Enum.EasingStyle.Quad,Enum.EasingDirection.Out),
             {Size=UDim2.fromScale(fraction,1)})
         meterTween:Play()
-    endend
+    end
+end
 
 local watermarkOn, hudOn = true, true
 local menuOpen = true
@@ -1999,7 +2000,8 @@ do
         anchor=position
         deadline=time()+3
         paint("Holding / normal damage")
-    end    local function guarded(action)
+    end
+    local function guarded(action)
         local ok,err=pcall(action)
         if not ok then
             armed=false
@@ -2998,7 +3000,8 @@ do
         local function selectSlot(i,expected)
             M.Inventory.selectSlot_5(i)
             return M.Inventory.getSelectedSlot_5()==i and stackMatches(M.Inventory.getSelectedStack(),expected)
-        end        local function quickSelect(mode)
+        end
+        local function quickSelect(mode)
             if menuOpen or utility.layoutEditing or utility.busy then return "Paused / menu" end
             local reason=utilityDependency({"Items"})
             if reason then return reason end
@@ -3997,7 +4000,8 @@ do
         add(p,{0,.462,0},{.121,.121,.121},c(205,247,255),"Glass",{0,45,45})
         for i=0,4 do
             local a=i*math.pi*2/5;local ca,sa=math.cos(a),math.sin(a)
-            local y=.226+.018*math.sin(a*2)            radial(p,a,.081,.064,.175,.16,.045,.061,c(172,225,250),"Metal")
+            local y=.226+.018*math.sin(a*2)
+            radial(p,a,.081,.064,.175,.16,.045,.061,c(172,225,250),"Metal")
             add(p,{ca*.152,y,sa*.152},{.10,.22,.105},c(110+i*15,204+i*8,248),"Glass",{0,-math.deg(a)+45,-24})
             add(p,{ca*.19,y+.105,sa*.19},{.073,.073,.073},c(198,242,255),"Glass",{0,-math.deg(a)+45,45})
             radial(p,a,.152,.14,.192,.29,.017,.024,c(172,245,255),"Neon")
@@ -4996,7 +5000,8 @@ do
                 r.outline.Color3=color
                 r.outline.SurfaceColor3=color
                 r.outline.Visible=settings.dummyESP or settings.practiceBounds
-                r.billboard.Enabled=settings.dummyNames or settings.practiceBounds                local name
+                r.billboard.Enabled=settings.dummyNames or settings.practiceBounds
+                local name
                 if typeof(e.model)=="Instance" and type(M.Config.world.nametagNameAttribute)=="string" then
                     name=e.model:GetAttribute(M.Config.world.nametagNameAttribute)
                 end
