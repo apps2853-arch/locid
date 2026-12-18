@@ -3916,8 +3916,1690 @@ do
     end
     initCosmeticViewmodel()
 end
+-- ЧАСТЬ 12 / 12 (финальная)
+-- Недостающие блоки: Target ESP, HUD loop, Ambient particles, Dummy markers,
+-- Placement effect, Jump particles, Water style, Ambient glow, Block outline,
+-- Aurora sky, World palette, Impact effects, Configs.
 
--- Дальнейшие блоки: Target ESP (ribbon, renderScan), Target HUD loop, Ambient particles,
--- Dummy markers, Placement effect, Jump particles, Water style, Ambient glow,
--- Block outline, Aurora sky, World palette, Impact effects, Configs, финал.
--- Склеиваешь части 1–11 в один файл и получаешь полный LUCID-9.24-universal.lua.
+-- ============================================================
+-- Target ESP (ribbon + renderScan)
+-- ============================================================
+local hudElapsed = 0
+local scanFolder = make("Folder", nil, {Name = "LucidTargetESP"})
+local scanParts = {}
+local ribbon = {segments = {}, used = 0}
+function ribbon.begin(center)
+    ribbon.used = 0
+    if not ribbon.anchor then
+        ribbon.anchor = make("Part", scanFolder, {Name = "RibbonAnchor", Transparency = 1, Anchored = true, CastShadow = false,
+            CanCollide = false, CanQuery = false, CanTouch = false, Size = Vector3.new(.05,.05,.05)})
+    end
+    ribbon.anchor.CFrame = CFrame.new(center)
+end
+function ribbon.finish()
+    for i = ribbon.used + 1, #ribbon.segments do ribbon.segments[i].beam.Enabled = false end
+end
+function ribbon.path(point, segments, width, color0, color1, opacity, taper)
+    local step = 1 / segments
+    local prev = point(0)
+    local tangent = (point(step) - point(-step)) * .5
+    local function weight(u)
+        if taper then return (1 - u) ^ 1.55 end
+        return math.sin(math.pi * u) ^ .65
+    end
+    for i = 1, segments do
+        local u, v = (i - 1) * step, i * step
+        local nextPoint = point(v)
+        local nextTangent = (point(v + step) - prev) * .5
+        ribbon.used += 1
+        local entry = ribbon.segments[ribbon.used]
+        if not entry then
+            local a = make("Attachment", ribbon.anchor, {Name = "RibbonStart"})
+            local b = make("Attachment", ribbon.anchor, {Name = "RibbonEnd"})
+            entry = {a = a, b = b, beam = make("Beam", ribbon.anchor, {Attachment0 = a, Attachment1 = b,
+                Name = "LucidSilk", LightEmission = .86, LightInfluence = 0, FaceCamera = true, Segments = 6})}
+            ribbon.segments[ribbon.used] = entry
+        end
+        local beam = entry.beam
+        entry.a.Position = prev; entry.b.Position = nextPoint
+        if tangent.Magnitude > .00001 then entry.a.Axis = tangent.Unit end
+        if nextTangent.Magnitude > .00001 then entry.b.Axis = nextTangent.Unit end
+        beam.CurveSize0 = tangent.Magnitude / 3; beam.CurveSize1 = nextTangent.Magnitude / 3
+        if entry.width ~= width or entry.opacity ~= opacity or entry.u ~= u or entry.v ~= v or entry.taper ~= taper then
+            entry.width, entry.opacity, entry.u, entry.v, entry.taper = width, opacity, u, v, taper
+            local w0, w1 = weight(u), weight(v)
+            beam.Width0 = width * (.03 + .97 * w0); beam.Width1 = width * (.03 + .97 * w1)
+            beam.Transparency = NumberSequence.new(1 - opacity * w0, 1 - opacity * w1)
+            entry.c0 = nil
+        end
+        if entry.c0 ~= color0 or entry.c1 ~= color1 then
+            beam.Color = ColorSequence.new(color0:Lerp(color1, u), color0:Lerp(color1, v))
+            entry.c0, entry.c1 = color0, color1
+        end
+        beam.Enabled = true
+        prev, tangent = nextPoint, nextTangent
+    end
+end
+
+local scanTarget, scanStyle, scanPhase = nil, nil, 0
+local function setESP(target)
+    if not settings.esp or not target then
+        scanTarget = nil; scanPhase = 0
+        scanFolder.Parent = nil
+        return
+    end
+    if not scanTarget or scanTarget.id ~= target.id then scanPhase = 0 end
+    scanTarget = target
+end
+local function renderScan(dt)
+    if not settings.esp or menuOpen or not scanTarget then setESP(nil); return end
+    if not M.Physics.isWorldLoaded() or M.Camera.isViewDetached()
+        or M.Entities.isLocalSpectating() or M.Entities.isLocalVanished() then setESP(nil); return end
+    local target = M.Entities.getEntityView(scanTarget.id)
+    if not target or not utility.isValidTarget(target)
+        or type(target.health) ~= "number" or target.health <= 0 then
+        setESP(nil); return
+    end
+    scanTarget = target
+    local scale = target.scale or 1
+    if type(scale) ~= "number" or not (scale > 0 and scale < math.huge) or typeof(target.position) ~= "Vector3" or not (target.position.Magnitude < math.huge) then setESP(nil); return end
+    local block = M.Config.studsPerBlock
+    local height = M.Physics.getPoseHeight(target.pose) * scale * block
+    local center = target.position * block
+    if not (height > 0 and height < math.huge) then setESP(nil); return end
+    local width = settings.targetSize == "Slim" and .82 or settings.targetSize == "Wide" and 1.28 or 1
+    local radius = (M.Physics.PLAYER_WIDTH * .5 * scale + .22 * width) * block
+    local style = settings.targetStyle
+    if scanStyle ~= style then scanStyle = style; scanPhase = 0 end
+    local speed = ({Slow = .55, Normal = 1, Fast = 1.8})[settings.targetSpeed] or 1
+    scanPhase = scanPhase + math.clamp(dt or 0, 0, .1) * speed
+    local phase = scanPhase
+    local base = utility.visualColor(settings.scanColor)
+    local white = Color3.fromRGB(246, 247, 255)
+    local used = 0
+    local function piece(cf, size, color, material, transparency, shape)
+        used = used + 1
+        local part = scanParts[used]
+        if not part then
+            part = make("Part", scanFolder, {Name = "TargetEffect", Anchored = true, CanCollide = false, CanTouch = false, CanQuery = false, CastShadow = false})
+            scanParts[used] = part
+        end
+        part.Size = size; part.CFrame = cf; part.Color = color
+        part.Material = material; part.Transparency = transparency
+        part.Shape = shape or Enum.PartType.Block
+    end
+    local function line(a, b, width2, color, alpha)
+        if (b - a).Magnitude < .0001 then return end
+        piece(CFrame.lookAt((a + b) * .5, b), Vector3.new(width2, width2, (b - a).Magnitude * 1.025), color, Enum.Material.Neon, alpha or .09)
+    end
+    local unit = block * scale * width
+    local neon = Enum.Material.Neon
+    local function orbit(a, r, y)
+        return center + Vector3.new(math.cos(a) * radius * r, height * y, math.sin(a) * radius * r)
+    end
+    local function spark(pos, size, tint, fade)
+        piece(CFrame.new(pos), Vector3.new(size, size, size) * unit, tint, neon, fade, Enum.PartType.Ball)
+    end
+    ribbon.begin(center)
+    local second = settings.scanColor == "Theme" and palette.secondary or base:Lerp(white, .42)
+    local function stroke(path, n, w, tint, tail, taper)
+        ribbon.path(path, n, unit * w * 2.7, tint, tail, .19, taper)
+        ribbon.path(path, n, unit * w, tint:Lerp(white, .46), tail, .96, taper)
+    end
+    if style == "Silk" then
+        for arm = 0, 2 do
+            local offset = arm * math.pi * 2 / 3
+            local tint = arm == 1 and second or base
+            local function trail(u)
+                local a = phase * 2.05 + offset - u * 2.94
+                local y = .49 + .32 * math.sin(phase * 1.86 + offset - u * 2.36)
+                return orbit(a, 1.22 + .08 * math.sin(a * 2 + phase), y) - center
+            end
+            stroke(trail, 6, .067, tint, second, true)
+            local p = center + trail(0)
+            spark(p, .094, white, .04); spark(p, .155, tint, .68)
+            for i = 1, 4 do
+                local u = (phase * .52 + i * .25) % 1
+                local offsetY = math.sin(phase * 3 + i * 1.7) * .082 * unit
+                spark(center + trail(u) + Vector3.new(0, offsetY, 0), .043 * (1 - u) + .009, tint, .22 + .73 * u)
+            end
+        end
+    elseif style == "Eclipse" then
+        for ring = 0, 1 do
+            for arc = 0, 1 do
+                local function arcPoint(u)
+                    local a = phase * (ring == 0 and 1.24 or -1.05) + arc * math.pi + u * 2.98
+                    local elevation = math.sin(a + phase * .32) * .265 * (ring == 0 and 1 or -1)
+                    return orbit(a, 1.28, .49 + elevation) - center
+                end
+                local tint = ring == 0 and base or second
+                stroke(arcPoint, 5, .029, tint, second, false)
+                local pos = center + arcPoint(.5)
+                spark(pos, .061, white, .05); spark(pos, .112, tint, .72)
+            end
+        end
+    elseif style == "Helix" then
+        for side = 0, 1 do
+            local function turn(u)
+                local a = phase * 1.88 + math.pi * side + u * math.pi * 2.45
+                return orbit(a, 1.12 + .08 * math.cos(u * math.pi * 2), .045 + .91 * u) - center
+            end
+            stroke(turn, 10, .042, side == 0 and base or second, side == 0 and second or base, false)
+            for j = 0, 5 do
+                local u = (j / 6 + phase * .29) % 1
+                local f = math.sin(u * math.pi)
+                spark(center + turn(u), .022 + .033 * f, white, 1 - .94 * f)
+            end
+        end
+    elseif style == "Wisps" then
+        for arm = 0, 2 do
+            local prev
+            for j = 0, 12 do
+                local u = j / 12
+                local a = phase * 2.35 + arm * 2 * math.pi / 3 - u * 1.72
+                local f = 1 - u
+                local p = orbit(a, 1.18 + .08 * math.cos(2 * a), .48 + .32 * math.sin(1.7 * phase + arm * 2 - u * 1.65))
+                if prev then
+                    line(prev, p, unit * (.009 + .052 * f * f), base:Lerp(white, .72 * f * f), .06 + .9 * u * u)
+                else
+                    spark(p, .105, base:Lerp(white, .85), .03)
+                    spark(p, .19, base, .78)
+                end
+                if j % 4 == 2 then spark(p + Vector3.new(0, .06 * unit, 0), .035 * f + .012, base, .22 + .55 * u) end
+                prev = p
+            end
+        end
+    elseif style == "Crystals" then
+        for i = 0, 4 do
+            local a = phase * 1.32 + i * math.pi * .4
+            local y = .48 + .22 * math.sin(phase * 2 + i * 1.9)
+            local cf = CFrame.new(orbit(a, 1.22, y)) * CFrame.Angles(.18 * math.sin(a), phase * 2 - a, .26 * math.cos(a))
+            local tip = (cf * CFrame.new(0, .19 * unit, 0)).Position
+            local foot = (cf * CFrame.new(0, -.16 * unit, 0)).Position
+            local tint = base:Lerp(white, .45 + .25 * math.sin(a))
+            for j = 0, 3 do
+                local corner = (cf * CFrame.Angles(0, j * math.pi / 2, 0) * CFrame.new(.086 * unit, 0, 0)).Position
+                line(tip, corner, unit * .013, tint, .08)
+                line(foot, corner, unit * .012, base, .22)
+            end
+            piece(cf, Vector3.new(.077, .19, .077) * unit, base, neon, .26)
+            spark(tip, .036, white, .03)
+        end
+    elseif style == "Lightning" then
+        for bolt = 0, 2 do
+            local prev
+            local pulse = .5 + .5 * math.sin(phase * 8 + bolt * 2)
+            for i = 0, 8 do
+                local u = i / 8
+                local a = phase * 1.6 + bolt * math.pi * 2 / 3 + u * .99
+                local reach = 1.15 + .13 * math.sin(i * 12.7 + bolt * 8.2 + phase * 13) + .07 * math.sin(i * 7.9 - phase * 9)
+                local point = orbit(a, reach, .035 + u * .93)
+                if prev then
+                    line(prev, point, .054 * unit, base, .84 - .18 * pulse)
+                    line(prev, point, .016 * unit, base:Lerp(white, .42 + .45 * pulse), .08)
+                    if i == 3 or i == 6 then
+                        line(point, orbit(a + .23, reach + .14, u - .12), .011 * unit, base, .36)
+                    end
+                end
+                prev = point
+            end
+        end
+    elseif style == "Diamond" then
+        local top = orbit(0, 0, 1.04)
+        local bottom = orbit(0, 0, .03)
+        for i = 0, 3 do
+            local a = phase * .9 + i * math.pi / 2
+            local p = orbit(a, 1.25, .51)
+            local q = orbit(a + math.pi / 2, 1.25, .51)
+            local tint = base:Lerp(white, .34 + .32 * math.cos(phase * 3 - i * 1.57))
+            line(top, p, .016 * unit, tint, .15)
+            line(p, bottom, .016 * unit, base, .22)
+            line(p, q, .012 * unit, base, .38)
+            spark(p, .067, tint, .02)
+            for j = 0, 3 do
+                local f = (phase * .68 + i * .25 - j * .038) % 1
+                local pos = f < .5 and top:Lerp(p, f * 2) or p:Lerp(bottom, f * 2 - 1)
+                spark(pos, .056 - .011 * j, white, .08 + .18 * j)
+            end
+        end
+    else
+        local progress = (1 - math.cos(phase * 4.2)) * .5
+        local y = .04 + .92 * progress
+        local lag = .04 + .92 * (1 - math.cos(phase * 4.2 - .24)) * .5
+        for i = 0, 27 do
+            local a = i * math.pi / 14
+            local b = a + math.pi / 14
+            local glow = (.5 + .5 * math.cos(2 * a - phase * 4)) ^ 2
+            line(orbit(a, 1, y), orbit(b, 1, y), (.014 + .014 * glow) * unit, base:Lerp(white, .72 * glow), .12)
+            line(orbit(a, 1.02, lag), orbit(b, 1.02, lag), .028 * unit, base, .84 - .29 * glow)
+        end
+    end
+    ribbon.finish()
+    for i = used + 1, #scanParts do scanParts[i].Transparency = 1 end
+    if scanFolder.Parent ~= workspace then scanFolder.Parent = workspace end
+end
+
+local function clearTarget()
+    setESP(nil)
+    targetHud.Visible = false
+    setHealthMeter(0)
+    setPortrait(nil)
+end
+
+local function showHud()
+    if (not hudOn and not settings.esp) or menuOpen
+        or not M.Physics.isWorldLoaded() or M.Camera.isViewDetached()
+        or M.Entities.isLocalSpectating() or M.Entities.isLocalVanished() then
+        clearTarget(); return
+    end
+    local target = aimEnabled and lastAimTarget or nil
+    local displayRange = utility.combatRange("aimRange")
+    if not target then
+        displayRange = utility.combatRange("triggerRange")
+        target = M.Combat.getTargetedEntity_5(displayRange)
+    end
+    if not target or not utility.isValidTarget(target) then
+        clearTarget(); return
+    end
+    local eye = M.Movement.getEyePosition_5()
+    local height = M.Physics.getPoseHeight(target.pose) * (target.scale or 1)
+    local delta = target.position + Vector3.new(0, height * 0.55, 0) - eye
+    local dist = delta.Magnitude
+    if dist < 1e-6 or dist > displayRange or M.Physics.getBlockHitDistance(eye, delta.Unit, dist) ~= nil then
+        clearTarget(); return
+    end
+    setESP(target)
+    if not hudOn then targetHud.Visible = false; return end
+    local name = target.model and target.model:GetAttribute(M.Config.world.nametagNameAttribute)
+    if type(name) ~= "string" or name == "" then name = utility.targetKind(target) end
+    targetName.Text = name
+    local hp = math.max(0, target.health or 0)
+    local maxHp = M.Properties.values.maxhealth
+    if type(maxHp) ~= "number" or maxHp <= 0 then maxHp = M.Config.combat.maxHealth end
+    targetHP.Text = string.format("%d/%d HP", math.ceil(hp), math.ceil(maxHp))
+    targetMeta.Text = string.format("%.1f blk", dist)
+    setPortrait(target)
+    setHealthMeter(math.clamp(hp / math.max(maxHp, 1), 0, 1))
+    targetHud.Visible = true
+end
+
+local hudConnection = RunService.RenderStepped:Connect(function(dt)
+    hudElapsed += dt
+    if hudElapsed >= 0.10 then
+        hudElapsed = 0
+        local good, err = pcall(showHud)
+        if not good then
+            clearTarget()
+            if not utility.hudWarned then
+                utility.hudWarned = true; warn("[LUCID Target HUD]", err)
+            end
+        else utility.hudWarned = false end
+    end
+    if scanTarget then
+        local ok, err = pcall(renderScan, dt)
+        if not ok then
+            setESP(nil)
+            if not utility.targetEffectWarned then utility.targetEffectWarned = true; warn("[LUCID Target ESP]", err) end
+        else utility.targetEffectWarned = false end
+    end
+end)
+gui.Destroying:Connect(function()
+    enabled = false
+    aimEnabled = false
+    lookSetter = nil
+    hudConnection:Disconnect()
+    scanFolder:Destroy()
+    if meterTween then meterTween:Cancel() end
+    RunService:UnbindFromRenderStep(utility.aimStep)
+    RunService:UnbindFromRenderStep(utility.triggerStep)
+end)
+
+-- ============================================================
+-- Ambient particles
+-- ============================================================
+do
+    local function initAmbientParticles()
+        local rng = Random.new()
+        local density = {Light = 34, Normal = 64, Dense = 96}
+        local folder
+        local particles, parts, frames = {}, {}, {}
+        local elapsed = 0
+        local lastOrigin
+        local block = M.Config.studsPerBlock
+        if type(block) ~= "number" or block <= 0 then block = 3 end
+        local function clear()
+            if folder then folder:Destroy(); folder = nil end
+            table.clear(particles); table.clear(parts); table.clear(frames)
+            lastOrigin = nil; elapsed = 0
+        end
+        local function seed(p, camera, initial)
+            local cf = camera.CFrame
+            local angle = rng:NextNumber(-math.pi, math.pi)
+            local look = cf.LookVector
+            local flat = Vector3.new(look.X, 0, look.Z)
+            if p.front and flat.Magnitude > 0.001 then
+                angle = math.atan2(flat.Z, flat.X) + rng:NextNumber(-1.28, 1.28)
+            end
+            local r = p.near and rng:NextNumber(2.1, 6.6) or rng:NextNumber(6.7, 13.2)
+            p.position = cf.Position + Vector3.new(math.cos(angle) * r,
+                rng:NextNumber(-1.6, p.near and 2.8 or 5.2), math.sin(angle) * r) * block
+            p.velocity = Vector3.new(rng:NextNumber(-0.25, 0.25), rng:NextNumber(0.10, 0.42),
+                rng:NextNumber(-0.25, 0.25)) * block
+            p.life = rng:NextNumber(5.5, 10)
+            p.age = initial and rng:NextNumber(0.4, p.life - 1) or 0
+            p.phase = rng:NextNumber(0, 2 * math.pi)
+            p.part.CFrame = CFrame.new(p.position)
+            p.part.Transparency = initial and 0.18 or 1
+        end
+        local function ensure(count, camera)
+            if not folder then folder = make("Folder", workspace, {Name = "LucidAmbientMotes"}) end
+            while #particles > count do
+                local p = table.remove(particles)
+                p.part:Destroy(); table.remove(parts); table.remove(frames)
+            end
+            for i = #particles + 1, count do
+                local near = i % 3 ~= 0
+                local size = block * rng:NextNumber(0.038, 0.078) * (near and 1 or 1.22)
+                local part = make("Part", nil, {
+                    Name = "AmbientMote", Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false,
+                    CastShadow = false, Material = Enum.Material.Neon, Shape = i % 4 == 0 and Enum.PartType.Block or Enum.PartType.Ball,
+                    Size = Vector3.new(size, size, size), Color = i % 5 == 0 and palette.text or palette.accent,
+                    Transparency = 1,
+                })
+                local p = {part = part, near = near, front = i % 2 == 0}
+                seed(p, camera, true)
+                part.Parent = folder
+                particles[i], parts[i], frames[i] = p, part, part.CFrame
+            end
+        end
+        local function tick(dt)
+            local camera = workspace.CurrentCamera
+            if not settings.worldParticles or not camera then
+                if folder then clear() end
+                return
+            end
+            elapsed = elapsed + dt
+            if elapsed < 1 / 30 then return end
+            local step = math.min(elapsed, 0.12)
+            elapsed = 0
+            local origin = camera.CFrame.Position
+            if lastOrigin and (origin - lastOrigin).Magnitude > block * 16 then clear() end
+            lastOrigin = origin
+            local count = density[settings.worldParticleDensity] or density.Normal
+            ensure(count, camera)
+            for i, p in ipairs(particles) do
+                p.part.Color = i % 5 == 0 and palette.text or palette.accent
+                p.age = p.age + step
+                local offset = p.position - origin
+                if p.age >= p.life or offset.Magnitude > block * 15 then
+                    seed(p, camera, false)
+                else
+                    local t = p.age
+                    local drift = Vector3.new(math.sin(t * 0.9 + p.phase), 0.18 * math.sin(t * 1.6 + p.phase),
+                        math.cos(t * 0.7 + p.phase)) * block * 0.18
+                    p.position = p.position + (p.velocity + drift) * step
+                end
+                local fade = math.min(1, p.age / 0.55, (p.life - p.age) / 0.9)
+                local twinkle = 0.76 + 0.24 * math.sin(p.age * 2.7 + p.phase)
+                p.part.Transparency = 1 - math.clamp(fade * twinkle, 0, 1) * 0.90
+                frames[i] = CFrame.new(p.position) * CFrame.Angles(p.age * 0.35, p.phase + p.age * 0.6, p.phase)
+            end
+            workspace:BulkMoveTo(parts, frames, Enum.BulkMoveMode.FireCFrameChanged)
+            utility.worldParticleInfo.Text = string.format("%d particles / theme color", count)
+        end
+        local conn = RunService.RenderStepped:Connect(function(dt)
+            local ok, err = pcall(tick, dt)
+            if not ok then
+                clear()
+                settings.worldParticles = false
+                utility.paintWorldParticles(false, true)
+                utility.worldParticleInfo.Text = "Error / see console"
+                warn("[LUCID Ambient Particles]", err)
+            end
+        end)
+        gui.Destroying:Connect(function() conn:Disconnect(); clear() end)
+    end
+    local ok, err = pcall(initAmbientParticles)
+    if not ok then
+        settings.worldParticles = false
+        utility.paintWorldParticles(false, true)
+        utility.worldParticleInfo.Text = "Unavailable / see console"
+        warn("[LUCID Ambient Particles startup]", err)
+    end
+end
+
+-- ============================================================
+-- Dummy markers (универсальные)
+-- ============================================================
+do
+    local function initDummyMarkers()
+        local folder = make("Folder", workspace, {Name = "LucidDummyMarkers"})
+        local records = {}
+        local elapsed = 0
+        local MAX_DISTANCE = 24
+        local MAX_MARKERS = 12
+        local block = M.Config.studsPerBlock
+        local function clear()
+            for id, r in pairs(records) do r.part:Destroy(); records[id] = nil end
+        end
+        local function createMarker(id)
+            local p = make("Part", folder, {Name = "DummyMarker", Size = Vector3.new(1,1,1),
+                Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false, Transparency = 1})
+            local outline = make("SelectionBox", p, {Adornee = p, Color3 = palette.accent, SurfaceColor3 = palette.accent,
+                SurfaceTransparency = 0.93, LineThickness = 0.035, Visible = false})
+            local billboard = make("BillboardGui", p, {Adornee = p, Size = UDim2.fromOffset(100,24),
+                AlwaysOnTop = false, MaxDistance = MAX_DISTANCE * block, Enabled = false})
+            local panel = make("Frame", billboard, {Size = UDim2.fromScale(1,1), BorderSizePixel = 0,
+                BackgroundColor3 = palette.glass, BackgroundTransparency = 0.38})
+            round(panel, 4)
+            local name = label(panel, "Target", 10, UDim2.fromOffset(3,0), UDim2.new(1,-6,.53,0), palette.text, Enum.Font.GothamMedium)
+            name.TextXAlignment = Enum.TextXAlignment.Center
+            local stats = label(panel, "", 9, UDim2.new(0,3,.53,0), UDim2.new(1,-6,.47,0), palette.accent)
+            stats.TextXAlignment = Enum.TextXAlignment.Center
+            local record = {part = p, outline = outline, billboard = billboard, name = name, stats = stats}
+            records[id] = record
+            return record
+        end
+        local function tick(dt)
+            if not (settings.dummyESP or settings.dummyNames or settings.practiceBounds) or menuOpen
+                or not M.Physics.isWorldLoaded() or M.Camera.isViewDetached()
+                or M.Entities.isLocalSpectating() or M.Entities.isLocalVanished() then
+                if next(records) then clear() end
+                elapsed = 0; return
+            end
+            elapsed = elapsed + dt
+            if elapsed < 1 / 24 then return end
+            elapsed = 0
+            local eye = M.Movement.getEyePosition_5()
+            local aimedId, reach, hitDistance
+            if settings.practiceBounds then
+                local ok, t, r, d = pcall(function()
+                    local target, _, hit = M.Combat.getTargetedEntity_5(utility.combatRange("triggerRange"))
+                    if not target or not utility.isValidTarget(target) or typeof(hit) ~= "Vector3" then return end
+                    local distance = (hit - eye).Magnitude
+                    if not (distance < math.huge) then return end
+                    return target.id, M.Combat.isInItemRange(M.Inventory.getSelectedItemInfo(), hit) == true, distance
+                end)
+                if ok then aimedId, reach, hitDistance = t, r, d end
+            end
+            local choices = {}
+            local maxDistance = (settings.dummyESP or settings.dummyNames) and MAX_DISTANCE or math.max(6, utility.combatRange("triggerRange"))
+            for _, e in pairs(M.Entities.getEntityViewList_5()) do
+                if e.id ~= nil and utility.isValidTarget(e) and typeof(e.position) == "Vector3"
+                    and type(e.health) == "number" and e.health > 0 then
+                    local scale = type(e.scale) == "number" and e.scale or 1
+                    local h = M.Physics.getPoseHeight(e.pose) * scale
+                    local center = e.position + Vector3.new(0, h * 0.5, 0)
+                    local delta = center - eye
+                    local distance = delta.Magnitude
+                    if distance > 0.001 and distance <= maxDistance
+                        and M.Physics.getBlockHitDistance(eye, delta.Unit, distance) == nil then
+                        choices[#choices + 1] = {entity = e, center = center, height = h, scale = scale, distance = distance}
+                    end
+                end
+            end
+            table.sort(choices, function(a, b) return a.distance < b.distance end)
+            local seen = {}
+            for i = 1, math.min(MAX_MARKERS, #choices) do
+                local c = choices[i]; local e = c.entity
+                seen[e.id] = true
+                local r = records[e.id] or createMarker(e.id)
+                local w = M.Physics.PLAYER_WIDTH * c.scale * block
+                local h = c.height * block
+                r.part.Size = Vector3.new(w, h, w)
+                r.part.CFrame = CFrame.new(c.center * block)
+                r.billboard.StudsOffsetWorldSpace = Vector3.new(0, h * 0.5 + 0.18 * block, 0)
+                local tagFactor = settings.nameTagSize == "Tiny" and .82 or settings.nameTagSize == "Medium" and 1.16 or 1
+                local distanceFactor = math.clamp(1 - c.distance / 70, .76, 1)
+                local tagScale = tagFactor * distanceFactor
+                r.billboard.Size = UDim2.fromOffset(math.floor((settings.practiceBounds and 155 or 100) * tagScale), math.floor(24 * tagScale))
+                r.name.TextSize = math.max(8, math.floor(10 * tagScale + .5))
+                r.stats.TextSize = math.max(8, math.floor(9 * tagScale + .5))
+                local color = utility.visualColor(settings.dummyColor)
+                if settings.practiceBounds and e.id == aimedId and reach ~= nil then
+                    color = reach and Color3.fromRGB(105,240,154) or palette.error
+                end
+                r.outline.Color3 = color
+                r.outline.SurfaceColor3 = color
+                r.outline.Visible = settings.dummyESP or settings.practiceBounds
+                r.billboard.Enabled = settings.dummyNames or settings.practiceBounds
+                local name
+                if typeof(e.model) == "Instance" and type(M.Config.world.nametagNameAttribute) == "string" then
+                    name = e.model:GetAttribute(M.Config.world.nametagNameAttribute)
+                end
+                r.name.Text = type(name) == "string" and name ~= "" and name or utility.targetKind(e)
+                r.stats.Text = string.format("%d HP · %.1f", math.ceil(e.health), c.distance)
+                if settings.practiceBounds then
+                    if not settings.dummyNames then r.name.Text = "Hull estimate" end
+                    if e.id == aimedId and reach ~= nil and hitDistance then
+                        r.stats.Text = string.format("%.2f blk / reach %s", hitDistance, reach and "YES" or "NO")
+                        r.stats.TextColor3 = color
+                    else
+                        r.stats.Text = string.format("%.1f blk / aim to test", c.distance)
+                        r.stats.TextColor3 = palette.muted
+                    end
+                else r.stats.TextColor3 = palette.accent end
+            end
+            for id, r in pairs(records) do
+                if not seen[id] then r.part:Destroy(); records[id] = nil end
+            end
+        end
+        local warned = false
+        local conn = RunService.RenderStepped:Connect(function(dt)
+            local ok, err = pcall(tick, dt)
+            if not ok then
+                clear()
+                if not warned then warn("[LUCID Dummy Markers]", err); warned = true end
+            else warned = false end
+        end)
+        gui.Destroying:Connect(function() conn:Disconnect(); clear(); folder:Destroy() end)
+    end
+    local ok, err = pcall(initDummyMarkers)
+    if not ok then warn("[LUCID Dummy Markers startup]", err) end
+end
+
+-- ============================================================
+-- Placement effect
+-- ============================================================
+do
+    local function initPlacementEffect()
+        local cfg = M.Config
+        local block = cfg.studsPerBlock
+        local folder = make("Folder", workspace, {Name = "LucidPlacementEffects"})
+        local worlds = {}
+        local effects = {}
+        local function key(cell) return string.format("%.0f:%.0f:%.0f", cell.X, cell.Y, cell.Z) end
+        local function visibleAndNear(center)
+            if not M.Physics.isWorldLoaded() or M.Camera.isViewDetached() or M.Entities.isLocalSpectating() then return false end
+            local eye = M.Movement.getEyePosition_5()
+            local delta = center / block - eye
+            local distance = delta.Magnitude
+            if distance > math.max(1, cfg.building.reach) + 1 or distance <= 0.001 then return false end
+            local hit = M.Physics.getBlockHitDistance(eye, delta.Unit, distance)
+            return hit == nil or hit >= distance - 0.90
+        end
+        local function flash(cell)
+            local center = (cell + Vector3.new(0.5, 0.5, 0.5)) * block + cfg.building.gridOffset
+            if not visibleAndNear(center) then return end
+            if #effects >= 24 then table.remove(effects, 1).anchor:Destroy() end
+            local anchor = make("Part", folder, {Name = "PlacedCell", Anchored = true, CanCollide = false,
+                CanTouch = false, CanQuery = false, CastShadow = false, Transparency = 1, Size = Vector3.new(0.1, 0.1, 0.1),
+                CFrame = CFrame.new(center)})
+            local box = make("BoxHandleAdornment", anchor, {Adornee = anchor, Color3 = palette.accent,
+                Size = Vector3.new(block, block, block) * 1.045, Transparency = 0.48, AlwaysOnTop = true, ZIndex = 1})
+            effects[#effects + 1] = {anchor = anchor, box = box, started = time(), center = center,
+                duration = settings.placeDuration == "Fast" and .3 or settings.placeDuration == "Slow" and .8 or .5}
+        end
+        local function readModel(model)
+            if not model:IsA("Model") then return end
+            local cell = model:GetAttribute("cell")
+            if typeof(cell) ~= "Vector3" then return end
+            return cell, model.Name, model:GetAttribute("blockState")
+        end
+        local function remember(w, model)
+            if not settings.placeEffect then return end
+            local cell, name, state = readModel(model)
+            if not cell then return end
+            local k = key(cell)
+            w.pending[k] = {cell = cell, name = name, state = state, expires = time() + 2}
+        end
+        local function confirm(w, model)
+            local cell, name, state = readModel(model)
+            if not cell then return end
+            local k = key(cell)
+            local p = w.pending[k]
+            if not p or time() > p.expires or name ~= p.name or state ~= p.state then return end
+            w.pending[k] = nil
+            if settings.placeEffect then flash(cell) end
+        end
+        local function attach(w, child, includeExisting)
+            local predicted = child.Name == "PredictedBlocks"
+            local confirmed = child.Name == cfg.building.blocksFolderName
+            if not (predicted or confirmed) or w.folders[child] then return end
+            local cb = predicted and remember or confirm
+            w.folders[child] = child.ChildAdded:Connect(function(model)
+                local ok, err = pcall(cb, w, model)
+                if not ok then warn("[LUCID Placement Effect]", err) end
+            end)
+            if predicted and includeExisting then
+                for _, model in ipairs(child:GetChildren()) do remember(w, model) end
+            end
+        end
+        local function detachWorld(world)
+            local w = worlds[world]
+            if not w then return end
+            for _, conn in pairs(w.folders) do conn:Disconnect() end
+            for _, conn in ipairs(w.connections) do conn:Disconnect() end
+            worlds[world] = nil
+        end
+        local function attachWorld(world)
+            if worlds[world] or not table.find(cfg.world.collisionFolderNameList, world.Name) or world:IsA("Camera") then return end
+            local w = {folders = {}, connections = {}, pending = {}}
+            worlds[world] = w
+            w.connections[1] = world.ChildAdded:Connect(function(child) attach(w, child, true) end)
+            w.connections[2] = world.ChildRemoved:Connect(function(child)
+                local c = w.folders[child]
+                if c then c:Disconnect(); w.folders[child] = nil end
+            end)
+            for _, child in ipairs(world:GetChildren()) do attach(w, child, false) end
+        end
+        for _, world in ipairs(workspace:GetChildren()) do attachWorld(world) end
+        local added = workspace.ChildAdded:Connect(attachWorld)
+        local removed = workspace.ChildRemoved:Connect(detachWorld)
+        local conn = RunService.RenderStepped:Connect(function()
+            local now = time()
+            for _, w in pairs(worlds) do
+                for k, p in pairs(w.pending) do
+                    if not settings.placeEffect or p.expires < now then w.pending[k] = nil end
+                end
+            end
+            for i = #effects, 1, -1 do
+                local effect = effects[i]
+                local alpha = (now - effect.started) / effect.duration
+                if alpha >= 1 or not settings.placeEffect or not visibleAndNear(effect.center) then
+                    effect.anchor:Destroy(); table.remove(effects, i)
+                else
+                    local size = block * 1.045 * math.max(0.02, 1 - alpha)
+                    effect.box.Size = Vector3.new(size, size, size)
+                    effect.box.Transparency = 0.48 + 0.52 * alpha
+                end
+            end
+        end)
+        gui.Destroying:Connect(function()
+            conn:Disconnect(); added:Disconnect(); removed:Disconnect()
+            for world in pairs(worlds) do detachWorld(world) end
+            folder:Destroy()
+        end)
+    end
+    local ok, err = pcall(initPlacementEffect)
+    if not ok then warn("[LUCID Placement Effect startup]", err) end
+end
+
+-- ============================================================
+-- Jump particles
+-- ============================================================
+do
+    local function initWorldVisuals()
+        local visualsFolder = make("Folder", workspace, {Name = "LucidLocalWorldVisuals"})
+        local particlePool = {}
+        local random = Random.new()
+        local MAX_PARTICLES = 64
+        local function emitBurst(position)
+            local count = settings.jumpDensity == "Light" and 6 or settings.jumpDensity == "Dense" and 18 or 10
+            local block = M.Config.studsPerBlock
+            for i = 1, count do
+                local record
+                for _, p in ipairs(particlePool) do if not p.active then record = p; break end end
+                if not record then
+                    if #particlePool >= MAX_PARTICLES then break end
+                    local part = make("Part", nil, {
+                        Name = "LucidParticle", Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false,
+                        CastShadow = false, Material = Enum.Material.Neon,
+                    })
+                    record = {part = part, active = false}
+                    particlePool[#particlePool + 1] = record
+                end
+                local angle = random:NextNumber(0, math.pi * 2)
+                local outward = random:NextNumber(0.65, 1.65)
+                local y = random:NextNumber(0.5, 0.95)
+                local tiny = block * random:NextNumber(0.035, 0.085)
+                record.age = 0; record.duration = random:NextNumber(0.30, 0.55); record.size = tiny
+                record.position = position * block + Vector3.new(math.cos(angle) * 0.12, 0, math.sin(angle) * 0.12) * block
+                record.velocity = Vector3.new(math.cos(angle) * outward, y, math.sin(angle) * outward) * block
+                record.spin = random:NextNumber(-8, 8)
+                record.active = true
+                record.part.Size = Vector3.new(tiny, tiny, tiny)
+                record.part.CFrame = CFrame.new(record.position) * CFrame.Angles(angle, angle * 0.5, angle)
+                record.part.Color = i % 4 == 0 and palette.text or palette.accent
+                record.part.Transparency = 0.05
+                record.part.Parent = visualsFolder
+            end
+        end
+        local function updateParticles(dt)
+            local step = math.min(dt, 0.10)
+            for _, p in ipairs(particlePool) do
+                if p.active then
+                    p.age = p.age + dt
+                    if p.age >= p.duration then
+                        p.active = false; p.part.Parent = nil
+                    else
+                        local f = p.age / p.duration
+                        local size = p.size * (1 - 0.60 * f)
+                        p.velocity = p.velocity + Vector3.new(0, -M.Config.studsPerBlock * 4 * step, 0)
+                        p.position = p.position + p.velocity * step
+                        p.part.Size = Vector3.new(size, size, size)
+                        p.part.CFrame = CFrame.new(p.position) * CFrame.Angles(p.age * p.spin, p.age * 4, p.age * p.spin * 0.4)
+                        p.part.Transparency = 0.08 + f * f * 0.9
+                    end
+                end
+            end
+        end
+        local previousGround
+        local warned = false
+        local conn = RunService.RenderStepped:Connect(function(dt)
+            local ok, err = pcall(function()
+                updateParticles(dt)
+                if not settings.jumpParticles or menuOpen or not M.Physics.isWorldLoaded()
+                    or M.Camera.isViewDetached() or M.Entities.isLocalSpectating() or M.Entities.isLocalVanished() then
+                    previousGround = nil
+                    return
+                end
+                local onGround = M.Movement.isOnGround()
+                if previousGround == true and not onGround and M.Movement.getVelocity().Y > 0.02 and not M.Movement.isGliding() then
+                    emitBurst(M.Movement.getPosition() + Vector3.new(0, 0.12, 0))
+                end
+                previousGround = onGround
+            end)
+            if not ok then
+                previousGround = nil
+                if not warned then warn("[LUCID Jump Particles]", err); warned = true end
+            else warned = false end
+        end)
+        gui.Destroying:Connect(function()
+            conn:Disconnect()
+            for _, p in ipairs(particlePool) do p.part:Destroy() end
+            visualsFolder:Destroy()
+        end)
+    end
+    local ok, err = pcall(initWorldVisuals)
+    if not ok then warn("[LUCID Jump Particles startup]", err) end
+end
+
+-- ============================================================
+-- Water style
+-- ============================================================
+do
+    local function initWaterStyle()
+        local styles = {
+            Crystal = Color3.fromRGB(115,224,255),
+            Ocean = Color3.fromRGB(46,111,225),
+            Amethyst = Color3.fromRGB(185,126,255),
+            Mint = Color3.fromRGB(105,241,192),
+        }
+        local records = {}
+        local lastMode, nextUpdate = nil, 0
+        local function restore(object, record)
+            pcall(function()
+                if object[record.key] == record.applied then object[record.key] = record.original end
+            end)
+        end
+        local function clear()
+            for object, record in pairs(records) do restore(object, record); records[object] = nil end
+        end
+        local function tint(object, key, color, strength, seen)
+            local current = object[key]
+            local old = records[object]
+            if not old or current ~= old.applied then
+                old = {original = current, key = key}; records[object] = old
+            end
+            local applied = old.original:Lerp(color, strength)
+            if current ~= applied then object[key] = applied end
+            old.applied = applied; seen[object] = true
+        end
+        local function update()
+            local mode = settings.waterStyle
+            if mode ~= lastMode then clear(); lastMode = mode; nextUpdate = 0 end
+            local color = styles[mode]
+            if not color then return end
+            if not M.Physics.isWorldLoaded() or M.Camera.isViewDetached() then clear(); return end
+            if not M.Blocks or not M.Blocks.getOverlappingParts then return end
+            local now = time()
+            if now < nextUpdate then return end
+            nextUpdate = now + .38
+            local camera = workspace.CurrentCamera
+            if not camera then clear(); return end
+            local block = M.Config.studsPerBlock
+            local origin = camera.CFrame.Position
+            local radius = Vector3.new(12, 7, 12) * block
+            local candidates, unique = {}, {}
+            for _, entry in ipairs(M.Blocks.getOverlappingParts(origin - radius, origin + radius)) do
+                local part, info = entry.part, entry.info
+                if info and info.fluid == "water" and part and part:IsA("BasePart") and part.Parent and not unique[part] then
+                    unique[part] = true
+                    candidates[#candidates + 1] = {part = part, distance = (part.Position - origin).Magnitude}
+                end
+            end
+            table.sort(candidates, function(a, b) return a.distance < b.distance end)
+            local seen = {}
+            for i = 1, math.min(#candidates, 96) do
+                local part = candidates[i].part
+                tint(part, "Color", color, .78, seen)
+                for _, obj in ipairs(part:GetChildren()) do
+                    if obj:IsA("Texture") or obj:IsA("Decal") then tint(obj, "Color3", color, .8, seen) end
+                end
+            end
+            for object, record in pairs(records) do
+                if not seen[object] then restore(object, record); records[object] = nil end
+            end
+        end
+        local warned = false
+        local conn = RunService.RenderStepped:Connect(function()
+            local ok, err = pcall(update)
+            if not ok then
+                clear()
+                if not warned then warn("[LUCID Water Style]", err); warned = true end
+            else warned = false end
+        end)
+        gui.Destroying:Connect(function() conn:Disconnect(); clear() end)
+    end
+    local ok, err = pcall(initWaterStyle)
+    if not ok then warn("[LUCID Water Style startup]", err) end
+end
+
+-- ============================================================
+-- Ambient glow
+-- ============================================================
+do
+    local function initAmbientGlow()
+        local colors = {Warm = Color3.fromRGB(255,191,120), Ice = Color3.fromRGB(127,212,255)}
+        local anchor = make("Part", nil, {
+            Name = "LucidAmbientGlow", Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false,
+            CastShadow = false, Transparency = 1, Size = Vector3.new(.1, .1, .1),
+        })
+        local light = make("PointLight", anchor, {Name = "Glow", Enabled = false, Shadows = false, Range = 12, Brightness = .7})
+        local function clear()
+            light.Enabled = false; anchor.Parent = nil
+        end
+        local function update()
+            local mode = settings.ambientGlow
+            if mode == "Off" or not M.Physics.isWorldLoaded() or M.Camera.isViewDetached()
+                or M.Entities.isLocalSpectating() or M.Entities.isLocalVanished() then clear(); return end
+            local block = M.Config.studsPerBlock
+            local bright = settings.glowIntensity == "Bright"
+            local eye = M.Movement.getEyePosition_5()
+            anchor.Position = (eye - Vector3.new(0, .35, 0)) * block
+            light.Color = colors[mode] or palette.accent
+            light.Brightness = bright and 1.65 or .75
+            light.Range = math.clamp((bright and 6 or 4) * block, 4, 36)
+            if not anchor.Parent then anchor.Parent = workspace end
+            light.Enabled = true
+        end
+        local warned = false
+        local conn = RunService.RenderStepped:Connect(function()
+            local ok, err = pcall(update)
+            if not ok then
+                clear()
+                if not warned then warn("[LUCID Ambient Glow]", err); warned = true end
+            else warned = false end
+        end)
+        gui.Destroying:Connect(function() conn:Disconnect(); anchor:Destroy() end)
+    end
+    local ok, err = pcall(initAmbientGlow)
+    if not ok then warn("[LUCID Ambient Glow startup]", err) end
+end
+
+-- ============================================================
+-- Block outline
+-- ============================================================
+do
+    local function initBlockOutline()
+        local pool = {}
+        local folder = make("Folder", workspace, {Name = "LucidBlockOutline"})
+        local function hide()
+            for _, r in ipairs(pool) do r.edge.Visible = false; r.fill.Visible = false; r.anchor.Parent = nil end
+        end
+        local function getRecord(i)
+            if pool[i] then return pool[i] end
+            local anchor = make("Part", nil, {Name = "OutlineAnchor", Anchored = true, CanCollide = false,
+                CanTouch = false, CanQuery = false, CastShadow = false, Transparency = 1, Size = Vector3.new(.1, .1, .1)})
+            local edge = make("SelectionBox", anchor, {Adornee = anchor, LineThickness = .04,
+                Color3 = palette.accent, SurfaceTransparency = 1, Visible = false})
+            local fill = make("BoxHandleAdornment", anchor, {Adornee = anchor, Size = anchor.Size,
+                Color3 = palette.accent, Transparency = .85, AlwaysOnTop = false, Visible = false, ZIndex = 0})
+            local r = {anchor = anchor, edge = edge, fill = fill}; pool[i] = r; return r
+        end
+        local function boxesFor(hit)
+            local blocks = M.BlockPlacement
+            local part = hit.part
+            if not part or not part.Parent then return {} end
+            if blocks.isPlacedPart(part) then
+                local instance = blocks.getBlockInstance(part)
+                local boxes = blocks.getOutlineBoxList(instance)
+                if boxes and #boxes > 0 then
+                    local result = {}
+                    for i = 1, math.min(#boxes, 8) do
+                        local b = boxes[i]
+                        result[#result + 1] = {cf = CFrame.new((b.boxMin + b.boxMax) / 2), size = b.boxMax - b.boxMin}
+                    end
+                    return result
+                end
+                local cf, size = blocks.getOutlineBox(instance)
+                return cf and size and {{cf = cf, size = size}} or {}
+            end
+            local cell = blocks.getClickedCell(hit)
+            if not cell then return {} end
+            local size = M.Config.studsPerBlock
+            local center = blocks.getCellCenter(cell)
+            local half = Vector3.new(size, size, size) * .5
+            local lo, hi = blocks.getPartBounds(part)
+            if not lo or not hi then return {} end
+            local min, max = (center - half):Max(lo), (center + half):Min(hi)
+            local span = max - min
+            if math.min(span.X, span.Y, span.Z) < .005 then return {} end
+            return {{cf = CFrame.new((min + max) / 2), size = span}}
+        end
+        local function update()
+            if not settings.blockOutline or menuOpen or not M.Build or not M.BlockPlacement
+                or not M.Physics.isWorldLoaded() or M.Camera.isViewDetached() or M.Inventory.isOpen()
+                or M.Entities.isLocalSpectating() or M.Entities.isLocalVanished() then hide(); return end
+            local hit = M.Build.getTargetedBlock()
+            if not hit then hide(); return end
+            local boxes = boxesFor(hit)
+            local now = time()
+            local color = utility.visualColor(settings.outlineColor, now)
+            local mode = settings.outlineStyle
+            local pulse = .5 + .5 * math.sin(now * 4)
+            local width = ({Thin = .022, Normal = .042, Thick = .065})[settings.outlineWidth] or .042
+            local edgeColor = mode == "Gradient" and color:Lerp(Color3.fromRGB(255,255,255), pulse * .6) or color
+            for i, b in ipairs(boxes) do
+                local r = getRecord(i)
+                local padding = math.max(.018, width * .7)
+                r.anchor.Size = b.size + Vector3.new(padding, padding, padding)
+                r.anchor.CFrame = b.cf
+                r.edge.Color3 = edgeColor; r.edge.LineThickness = width; r.edge.Visible = true
+                r.fill.Size = r.anchor.Size + Vector3.new(.006, .006, .006)
+                r.fill.Color3 = mode == "Gradient" and color:Lerp(edgeColor, .45) or color
+                r.fill.Transparency = mode == "Pulse" and (.91 - .20 * pulse) or mode == "Gradient" and (.84 - .12 * pulse) or .79
+                r.fill.Visible = mode ~= "Line"
+                if not r.anchor.Parent then r.anchor.Parent = folder end
+            end
+            for i = #boxes + 1, #pool do
+                local r = pool[i]; r.anchor.Parent = nil; r.edge.Visible = false; r.fill.Visible = false
+            end
+        end
+        local warned = false
+        local conn = RunService.RenderStepped:Connect(function()
+            local ok, err = pcall(update)
+            if not ok then
+                hide()
+                if not warned then warn("[LUCID Block Outline]", err); warned = true end
+            else warned = false end
+        end)
+        gui.Destroying:Connect(function()
+            conn:Disconnect(); for _, r in ipairs(pool) do r.anchor:Destroy() end; folder:Destroy()
+        end)
+    end
+    local ok, err = pcall(initBlockOutline)
+    if not ok then warn("[LUCID Block Outline startup]", err) end
+end
+
+-- ============================================================
+-- Aurora sky
+-- ============================================================
+do
+    local function initAuroraSky()
+        local palettes = {
+            Mint = {Color3.fromRGB(71,243,173), Color3.fromRGB(84,150,255), Color3.fromRGB(134,255,218)},
+            Violet = {Color3.fromRGB(175,99,255), Color3.fromRGB(85,158,246), Color3.fromRGB(240,166,255)},
+            Dawn = {Color3.fromRGB(255,132,165), Color3.fromRGB(255,186,98), Color3.fromRGB(184,123,246)},
+        }
+        local anchor, curtains = nil, {}
+        local SEGMENTS = 9
+        local lastMode, lastIntensity, nextUpdate = nil, nil, 0
+        local function clear()
+            if anchor then anchor:Destroy(); anchor = nil end
+            curtains = {}; lastMode, lastIntensity = nil, nil; nextUpdate = 0
+        end
+        local function build()
+            anchor = make("Part", nil, {Name = "LucidAuroraSky", Anchored = true, CanCollide = false, CanQuery = false,
+                CanTouch = false, CastShadow = false, Transparency = 1, Size = Vector3.new(.1, .1, .1)})
+            for r = 1, 3 do
+                local curtain = {nodes = {}, beams = {}, angle = (r - 1) * math.pi * 2 / 3}
+                for j = 1, SEGMENTS + 1 do
+                    curtain.nodes[j] = make("Attachment", anchor, {Name = "CurtainNode"})
+                end
+                for j = 1, SEGMENTS do
+                    curtain.beams[j] = make("Beam", anchor, {Name = "AuroraRibbon", Attachment0 = curtain.nodes[j],
+                        Attachment1 = curtain.nodes[j + 1], FaceCamera = true, LightEmission = 1, LightInfluence = 0,
+                        Segments = 5, Width0 = 1, Width1 = 1})
+                end
+                curtains[r] = curtain
+            end
+        end
+        local function update()
+            local mode = settings.auroraSky
+            local colors = palettes[mode]
+            local camera = workspace.CurrentCamera
+            if not colors or not camera or not M.Physics.isWorldLoaded() or M.Camera.isViewDetached() then
+                if anchor then clear() end
+                return
+            end
+            local now = time()
+            if now < nextUpdate and mode == lastMode and settings.auroraIntensity == lastIntensity then return end
+            nextUpdate = now + 1 / 24
+            if not anchor then build() end
+            local change = lastMode ~= mode or lastIntensity ~= settings.auroraIntensity
+            lastMode, lastIntensity = mode, settings.auroraIntensity
+            local block = M.Config.studsPerBlock
+            anchor.CFrame = CFrame.new(camera.CFrame.Position)
+            local bright = lastIntensity == "Bright"
+            for r, curtain in ipairs(curtains) do
+                local radial = Vector3.new(math.cos(curtain.angle), 0, math.sin(curtain.angle))
+                local tangent = Vector3.new(-math.sin(curtain.angle), 0, math.cos(curtain.angle))
+                local heights = {}
+                for j, node in ipairs(curtain.nodes) do
+                    local t = (j - 1) / SEGMENTS
+                    local arc = math.sin(t * math.pi)
+                    local phase = t * math.pi * 2 + r * .95
+                    local distance = 44 + 5 * math.sin(phase + now * .17)
+                    local y = 22 + 8 * arc + 3 * math.sin(phase * 1.6 + now * .23)
+                    node.Position = (radial * distance + tangent * ((t - .5) * 68) + Vector3.new(0, y, 0)) * block
+                    heights[j] = (.22 + arc * (bright and 6.8 or 4.6) + math.abs(math.sin(phase + now * .3)) * .75) * block
+                end
+                for j, beam in ipairs(curtain.beams) do
+                    beam.Width0 = heights[j]; beam.Width1 = heights[j + 1]
+                    if change then
+                        local a, b = (j - 1) / SEGMENTS, j / SEGMENTS
+                        local c0 = colors[1]:Lerp(colors[2], .5 + .5 * math.sin(a * math.pi * 2 + r))
+                        local c1 = colors[1]:Lerp(colors[2], .5 + .5 * math.sin(b * math.pi * 2 + r))
+                        beam.Color = ColorSequence.new(c0:Lerp(colors[3], .24), c1:Lerp(colors[3], .24))
+                        local alpha = bright and .27 or .48
+                        local left = 1 - (1 - alpha) * math.max(0, math.sin(a * math.pi)) ^ .65
+                        local right = 1 - (1 - alpha) * math.max(0, math.sin(b * math.pi)) ^ .65
+                        beam.Transparency = NumberSequence.new(left, right)
+                    end
+                end
+            end
+            if not anchor.Parent then anchor.Parent = workspace end
+        end
+        local warned = false
+        local conn = RunService.RenderStepped:Connect(function()
+            local ok, err = pcall(update)
+            if not ok then
+                clear(); if not warned then warn("[LUCID Aurora Sky]", err); warned = true end
+            else warned = false end
+        end)
+        gui.Destroying:Connect(function() conn:Disconnect(); clear() end)
+    end
+    local ok, err = pcall(initAuroraSky)
+    if not ok then warn("[LUCID Aurora Sky startup]", err) end
+end
+
+-- ============================================================
+-- World palette
+-- ============================================================
+do
+    local function initWorldPalette()
+        local presets = {
+            Pastel = Color3.fromRGB(222,198,226), Twilight = Color3.fromRGB(102,103,156),
+            Autumn = Color3.fromRGB(207,133,77), Porcelain = Color3.fromRGB(223,225,230),
+        }
+        local saved = {}
+        local lastMode, lastStrength, nextUpdate = nil, nil, 0
+        local function restore(object, record)
+            pcall(function() if object[record.key] == record.applied then object[record.key] = record.original end end)
+        end
+        local function clear()
+            for object, record in pairs(saved) do restore(object, record); saved[object] = nil end
+            nextUpdate = 0
+        end
+        local function tint(object, key, mode, color, strength, seen)
+            local current = object[key]
+            local old = saved[object]
+            if not old or current ~= old.applied then
+                old = {original = current, key = key}; saved[object] = old
+            end
+            local base = old.original
+            local target = color
+            if mode == "Porcelain" then
+                local l = base.R * .2126 + base.G * .7152 + base.B * .0722
+                target = Color3.new(.31 + .58 * l, .34 + .57 * l, .37 + .56 * l)
+            elseif mode == "Pastel" then
+                local l = base.R * .2126 + base.G * .7152 + base.B * .0722
+                target = color:Lerp(Color3.new(l, l, l), .30)
+            end
+            object[key] = base:Lerp(target, strength)
+            old.applied = object[key]; seen[object] = true
+        end
+        local function update()
+            local mode = settings.worldPalette
+            local changed = mode ~= lastMode or settings.paletteStrength ~= lastStrength
+            if changed then clear(); lastMode, lastStrength = mode, settings.paletteStrength end
+            local color = presets[mode]
+            if not color or not M.Physics.isWorldLoaded() or M.Camera.isViewDetached()
+                or not M.Blocks or not M.Blocks.getOverlappingParts then
+                if next(saved) then clear() end; return
+            end
+            local camera = workspace.CurrentCamera
+            if not camera then clear(); return end
+            local now = time()
+            if now < nextUpdate then return end
+            nextUpdate = now + .5
+            local block = M.Config.studsPerBlock
+            local origin = camera.CFrame.Position
+            local range = Vector3.new(14, 8, 14) * block
+            local candidates, unique = {}, {}
+            for _, entry in ipairs(M.Blocks.getOverlappingParts(origin - range, origin + range)) do
+                local part, info = entry.part, entry.info
+                if info and not info.fluid and part and part.Parent and part:IsA("BasePart")
+                    and not unique[part] and not M.Blocks.isInvisibleBarrier(part) and M.Blocks.isSolid(part)
+                    and part.Transparency < .99 then
+                    unique[part] = true
+                    candidates[#candidates + 1] = {part = part, distance = (part.Position - origin).Magnitude}
+                end
+            end
+            table.sort(candidates, function(a, b) return a.distance < b.distance end)
+            local seen = {}
+            local strength = lastStrength == "Bold" and .61 or .34
+            for i = 1, math.min(144, #candidates) do
+                local part = candidates[i].part
+                tint(part, "Color", mode, color, strength, seen)
+                for _, obj in ipairs(part:GetChildren()) do
+                    if obj:IsA("Texture") or obj:IsA("Decal") then tint(obj, "Color3", mode, color, strength * .75, seen) end
+                end
+            end
+            for object, record in pairs(saved) do if not seen[object] then restore(object, record); saved[object] = nil end end
+        end
+        local warned = false
+        local conn = RunService.RenderStepped:Connect(function()
+            local ok, err = pcall(update)
+            if not ok then clear(); if not warned then warn("[LUCID World Palette]", err); warned = true end
+            else warned = false end
+        end)
+        gui.Destroying:Connect(function() conn:Disconnect(); clear() end)
+    end
+    local ok, err = pcall(initWorldPalette)
+    if not ok then warn("[LUCID World Palette startup]", err) end
+end
+
+-- ============================================================
+-- Impact effects
+-- ============================================================
+do
+    local folder = make("Folder", workspace, {Name = "LucidImpactEffects"})
+    local debris = game:GetService("Debris")
+    local previous = {}
+    local elapsed = 0
+    local warned = false
+    local block = M.Config.studsPerBlock
+    local rng = Random.new()
+    local effects = {}
+    local function part(color, size, kind, alpha)
+        if #folder:GetChildren() >= 180 then return end
+        return make("Part", folder, {Anchored = true, CanCollide = false, CanTouch = false, CanQuery = false,
+            CastShadow = false, Material = Enum.Material.Neon, Color = color, Shape = kind or Enum.PartType.Block,
+            Size = size * block, Transparency = alpha or .08})
+    end
+    local function animate(p, duration, fn)
+        if not p then return end
+        fn(p, 0)
+        effects[#effects + 1] = {p = p, start = time(), duration = duration, fn = fn}
+        debris:AddItem(p, duration + .2)
+    end
+    local function spark(origin, velocity, color, life, width, gravity)
+        local p = part(color, Vector3.one * width)
+        animate(p, life, function(obj, t)
+            local sec = t * life
+            local pos = origin + (velocity * sec + Vector3.new(0, -gravity * sec * sec / 2, 0)) * block
+            local vel = velocity + Vector3.new(0, -gravity * sec, 0)
+            local length = math.max(width, vel.Magnitude * .035 * (1 - t))
+            obj.CFrame = CFrame.lookAt(pos, pos + (vel.Magnitude > .001 and vel.Unit or Vector3.yAxis))
+            obj.Size = Vector3.new(width * (1 - .8 * t), width * (1 - .8 * t), length) * block
+            obj.Transparency = .08 + .92 * t ^ 2
+        end)
+    end
+    local function glow(origin, color, radius, life)
+        local p = part(color, Vector3.one * .1, Enum.PartType.Ball, 1)
+        if not p then return end
+        p.Position = origin
+        local light = make("PointLight", p, {Color = color, Brightness = 2, Range = radius * block, Shadows = false})
+        animate(p, life, function(_, t) light.Brightness = 2 * (1 - t) ^ 2 end)
+    end
+    local function ring(origin, color, radius, life, n, tilt, delay)
+        for i = 1, n do
+            local angle = i / n * math.pi * 2
+            local p = part(color, Vector3.one * .06)
+            animate(p, life + delay, function(obj, t)
+                local u = math.clamp((t * (life + delay) - delay) / life, 0, 1)
+                local r = .12 + radius * (1 - (1 - u) ^ 3)
+                local radial = tilt:VectorToWorldSpace(Vector3.new(math.cos(angle), 0, math.sin(angle)))
+                local tangent = tilt:VectorToWorldSpace(Vector3.new(-math.sin(angle), 0, math.cos(angle)))
+                local pos = origin + radial * r * block
+                obj.CFrame = CFrame.lookAt(pos, pos + tangent)
+                obj.Size = Vector3.new(.035, .035, math.max(.04, 2 * r * math.pi / n * .94)) * block
+                obj.Transparency = t * (life + delay) < delay and 1 or .12 + .88 * u ^ 1.5
+            end)
+        end
+    end
+    local function burst(origin, style, death)
+        local color = utility.visualColor(settings.impactColor)
+        local white = color:Lerp(Color3.new(1,1,1), .8)
+        local dark = color:Lerp(Color3.new(.04,.04,.06), .5)
+        local count = ({Light = 10, Normal = 18, Dense = 28})[settings.impactDensity] or 18
+        local camera = workspace.CurrentCamera
+        local facing = camera and camera.CFrame.Rotation or CFrame.identity
+        glow(origin, color, death and 6 or 3, death and .65 or .2)
+        if not death then
+            if style == "Crosscut" then
+                for j = 1, 2 do
+                    local rot = facing * CFrame.Angles(0, 0, j == 1 and .65 or -.65)
+                    for i = 1, 9 do
+                        local x = (i - 5) / 4
+                        local p = part(i % 3 == 0 and white or color, Vector3.one * .1)
+                        animate(p, .36, function(obj, t)
+                            local u = math.clamp(t * 1.6 - (i - 1) * .06, 0, 1)
+                            local pos = origin + rot:VectorToWorldSpace(Vector3.new(x * .9, .32 * (1 - x * x), 0)) * block
+                            obj.CFrame = CFrame.new(pos) * rot * CFrame.Angles(0, 0, -x * .45)
+                            obj.Size = Vector3.new(.27, .12 * (1 - u) + .015, .035) * block
+                            obj.Transparency = u == 0 and 1 or u ^ 2
+                        end)
+                    end
+                end
+            elseif style == "Bubbles" then
+                for i = 1, count do
+                    local a = rng:NextNumber(0, math.pi * 2)
+                    local r = rng:NextNumber(.15, .85)
+                    local size = rng:NextNumber(.07, .22)
+                    local p = part(i % 3 == 0 and white or color, Vector3.one * size, Enum.PartType.Ball)
+                    animate(p, rng:NextNumber(.45, .85), function(obj, t)
+                        obj.Position = origin + Vector3.new(math.cos(a + t) * r * t, t * 1.25, math.sin(a + t) * r * t) * block
+                        obj.Size = Vector3.one * size * (.6 + math.sin(t * math.pi) * .7) * block
+                        obj.Transparency = .2 + .8 * t ^ 2
+                    end)
+                end
+            else
+                for i = 1, count do
+                    local a = rng:NextNumber(0, math.pi * 2)
+                    local speed = rng:NextNumber(2, 5)
+                    spark(origin, Vector3.new(math.cos(a) * speed, rng:NextNumber(.4, 3.8), math.sin(a) * speed),
+                        i % 3 == 0 and white or color, rng:NextNumber(.24, .48), rng:NextNumber(.025, .065), 9)
+                end
+            end
+        elseif style == "Ascension" then
+            local rot = CFrame.Angles(0, 0, math.pi / 2)
+            for i = 1, 3 do
+                local p = part(i == 1 and white or color, Vector3.one * .1, Enum.PartType.Cylinder)
+                animate(p, 1.5, function(obj, t)
+                    local width = (.12 + i * .16) * math.sin(math.pi * t) + .015
+                    local h = .2 + 4.5 * math.sin(math.pi * math.min(t * 1.3, 1))
+                    obj.CFrame = CFrame.new(origin + Vector3.new(0, h / 2 - .6, 0) * block) * rot
+                    obj.Size = Vector3.new(h, width, width) * block
+                    obj.Transparency = math.clamp((i - 1) * .22 + t ^ 2, 0, 1)
+                end)
+            end
+            ring(origin - Vector3.yAxis * .7 * block, color, 1.7, .85, 20, CFrame.identity, 0)
+            for i = 1, count do
+                spark(origin, Vector3.new(rng:NextNumber(-.9, .9), rng:NextNumber(2, 5), rng:NextNumber(-.9, .9)),
+                    i % 2 == 0 and white or color, rng:NextNumber(.7, 1.35), .045, -.5)
+            end
+        elseif style == "Vortex" then
+            for i = 1, count * 2 do
+                local a = i / count * math.pi * 2
+                local phase = i % 2 * math.pi
+                local p = part(i % 3 == 0 and white or color, Vector3.one * .1)
+                animate(p, 1.45, function(obj, t)
+                    local angle = a + phase + t * math.pi * 4
+                    local r = (1.35 - .95 * t) * math.sin(math.pi * math.min(t + .15, 1))
+                    local pos = origin + Vector3.new(math.cos(angle) * r, -.8 + 2.7 * t + (i % count) / count * .7, math.sin(angle) * r) * block
+                    obj.CFrame = CFrame.lookAt(pos, pos + Vector3.new(-math.sin(angle), .35, math.cos(angle)))
+                    obj.Size = Vector3.new(.06, .06, .36 * (1 - t) + .03) * block
+                    obj.Transparency = .12 + .88 * t ^ 3
+                end)
+            end
+        else
+            local floor = origin - Vector3.yAxis * .7 * block
+            ring(floor, white, 2.4, .75, 24, CFrame.identity, 0)
+            ring(floor, color, 3.2, 1.05, 28, CFrame.identity, .13)
+            ring(origin, color, 1.8, .65, 20, facing * CFrame.Angles(math.pi / 2, 0, 0), .04)
+            for i = 1, count do
+                local a = i / count * math.pi * 2
+                spark(floor, Vector3.new(math.cos(a) * 3, rng:NextNumber(.8, 2.8), math.sin(a) * 3),
+                    i % 2 == 0 and dark or color, .7, .07, 8)
+            end
+        end
+    end
+    local render = RunService.RenderStepped:Connect(function()
+        local now = time()
+        for i = #effects, 1, -1 do
+            local e = effects[i]
+            local t = (now - e.start) / e.duration
+            if t >= 1 or not e.p.Parent then
+                e.p:Destroy()
+                table.remove(effects, i)
+            else
+                e.fn(e.p, math.clamp(t, 0, 1))
+            end
+        end
+    end)
+    local packets = require(RS.Shared.EntityPackets)
+    local network = M.Network
+    local active = true
+    local cache = {}
+    local function enabled()
+        return active and (settings.hitEffects or settings.killEffects)
+            and M.Physics.isWorldLoaded() and not M.Entities.isLocalSpectating()
+            and not M.Entities.isLocalVanished()
+    end
+    local function centerFor(e)
+        if not e or not utility.isValidTarget(e) then return end
+        local pos = M.Entities.getEntityDrawPosition(e.id) or e.position
+        if typeof(pos) ~= "Vector3" then return end
+        if (pos - M.Movement.getEyePosition_5()).Magnitude > 32 then return end
+        return (pos + Vector3.new(0, M.Physics.getPoseHeight(e.pose) * (e.scale or 1) * .5, 0)) * block
+    end
+    local function remember()
+        if not enabled() then table.clear(cache); return end
+        local now = time()
+        for id, record in pairs(cache) do
+            if now - record.at > 2 then cache[id] = nil end
+        end
+        for _, e in pairs(M.Entities.getEntityViewList_5()) do
+            local center = centerFor(e)
+            if center then cache[e.id] = {center = center, at = now} else cache[e.id] = nil end
+        end
+    end
+    local function safe(fn, ...)
+        local ok, err = pcall(fn, ...)
+        if not ok then warn("[LUCID Impact Effects]", err) end
+    end
+    local function hurt(payload)
+        if not enabled() or not settings.hitEffects then return end
+        for _, record in pairs(packets.decodeHurtList(payload)) do
+            local e = M.Entities.getEntityView(record.id)
+            local center = centerFor(e)
+            if center then
+                cache[record.id] = {center = center, at = time()}
+                burst(center, settings.hitStyle, false)
+            end
+        end
+    end
+    local function died(id)
+        if not enabled() or not settings.killEffects then return end
+        local e = M.Entities.getEntityView(id)
+        local center = centerFor(e)
+        local old = cache[id]
+        if not e and old and time() - old.at <= 2 then center = old.center end
+        cache[id] = nil
+        if center then burst(center, settings.killStyle, true) end
+    end
+    local function onHurt(payload) safe(hurt, payload) end
+    local function onDied(id) safe(died, id) end
+    network.Connect("server_entity_hurt", onHurt)
+    network.Connect("server_entity_died", onDied)
+    local conn = RunService.Heartbeat:Connect(function(dt)
+        elapsed += dt
+        if elapsed >= .05 then elapsed = 0; safe(remember) end
+    end)
+    gui.Destroying:Connect(function()
+        active = false
+        render:Disconnect()
+        table.clear(effects)
+        conn:Disconnect()
+        network.Disconnect("server_entity_hurt", onHurt)
+        network.Disconnect("server_entity_died", onDied)
+        folder:Destroy()
+    end)
+end
+
+-- ============================================================
+-- Configs (темы, сохранение/загрузка)
+-- ============================================================
+do
+    local themes = {
+        Lagoon = {0x66E6D7, 0x71AEFF}, Iris = {0xB499FF, 0xF4A9F2},
+        Coral = {0xFF9480, 0xFFD08A}, Frost = {0x83C9FF, 0xCEFBFF},
+        Rose = {0xFF8FBB, 0xFFBBC7}, Matcha = {0xA6E594, 0xE2E995},
+        Solar = {0xFFD26B, 0xFF964F}, Mono = {0xEFF1F8, 0xA4AEC3},
+    }
+    local order = {"Lagoon","Iris","Coral","Frost","Rose","Matcha","Solar","Mono"}
+    local function rgb(n)
+        return Color3.fromRGB(math.floor(n / 65536) % 256, math.floor(n / 256) % 256, n % 256)
+    end
+    local swatches = {}
+    local function applyTheme(name)
+        local pair = themes[name]
+        local accent, secondary = rgb(pair[1]), rgb(pair[2])
+        local nextPalette = {
+            glass = Color3.fromRGB(11,13,19):Lerp(accent, .023),
+            surface = Color3.fromRGB(25,28,37):Lerp(accent, .051),
+            line = Color3.fromRGB(97,103,122):Lerp(accent, .23),
+            accent = accent, accentDark = Color3.fromRGB(26,29,39):Lerp(accent, .37),
+            muted = Color3.fromRGB(157,162,183):Lerp(secondary, .12),
+        }
+        local function tint(obj, key)
+            local oldColor = obj[key]
+            for k, value in pairs(nextPalette) do
+                if oldColor == palette[k] then obj[key] = value; break end
+            end
+        end
+        for _, obj in ipairs(gui:GetDescendants()) do
+            if obj:IsA("GuiObject") then
+                tint(obj, "BackgroundColor3")
+                if obj:IsA("TextLabel") or obj:IsA("TextButton") or obj:IsA("TextBox") then tint(obj, "TextColor3") end
+                if obj:IsA("ScrollingFrame") then tint(obj, "ScrollBarImageColor3") end
+            elseif obj:IsA("UIStroke") then tint(obj, "Color") end
+        end
+        for k, value in pairs(nextPalette) do palette[k] = value end
+        palette.secondary = secondary
+        settings.theme = name
+        local badge = profiles.badge
+        badge.edge.Color = accent; badge.first.BackgroundColor3 = accent; badge.second.BackgroundColor3 = secondary
+        badge.dot.BackgroundColor3 = secondary
+        badge.word.Color = ColorSequence.new(palette.text, accent)
+        badge.stripe.Color = ColorSequence.new(accent, secondary)
+        profiles.hpGradient.Color = ColorSequence.new(accent, secondary)
+        profiles.portraitGradient.Color = ColorSequence.new(secondary, accent)
+        targetPortrait.BackgroundColor3 = Color3.fromRGB(88,91,112)
+        targetHud.BackgroundColor3 = palette.glass
+        targetIcon.TextColor3 = accent
+        if previousFraction >= 0 then targetHP.TextColor3 = palette.error:Lerp(accent, previousFraction) end
+        for id, button in pairs(swatches) do
+            button.BackgroundColor3 = id == name and palette.accentDark or palette.surface
+            button.TextColor3 = id == name and palette.text or palette.muted
+            button:FindFirstChild("BorderMark").Enabled = id == name
+            button:FindFirstChild("BorderMark").Color = accent
+        end
+    end
+    local http = game:GetService("HttpService")
+    local slot = 1
+    local page = profiles.page
+    local function capture()
+        local result = {format = "LUCID98", options = table.clone(settings), actions = {}, positions = {},
+            watermark = watermarkOn, hud = hudOn}
+        for _, hand in ipairs({"Main", "Offhand"}) do result.options[hand] = table.clone(settings[hand]) end
+        for key, action in pairs(profiles.actions) do result.actions[key] = action.read() end
+        for key, p in pairs(savedMobileLayout) do result.positions[key] = {x = p.X, y = p.Y} end
+        return result
+    end
+    local defaults = capture()
+    defaults.positions = {}
+    defaults.options = profiles.defaults
+    defaults.watermark, defaults.hud = true, true
+    for key in pairs(defaults.actions) do defaults.actions[key] = false end
+    local function number(n, lo, hi) return type(n) == "number" and n >= lo and n <= hi end
+    local function valid(data)
+        if type(data) ~= "table" or data.format ~= "LUCID98" or type(data.options) ~= "table" or
+            type(data.positions) ~= "table" or type(data.actions) ~= "table" or
+            type(data.watermark) ~= "boolean" or type(data.hud) ~= "boolean" then return false end
+        for key in pairs(data.options) do if defaults.options[key] == nil then return false end end
+        for key, default in pairs(defaults.options) do
+            local value = data.options[key]
+            if type(value) ~= type(default) then return false end
+            if key == "theme" then
+                if not themes[value] then return false end
+            elseif key == "appleBinding" or key == "pearlBinding" then
+                if not utility.validCosmeticBinding(value) then return false end
+            elseif type(default) == "string" then
+                local option = profiles.options[key]
+                if not option or not table.find(option.values, value) then return false end
+            elseif type(default) == "table" then
+                for field in pairs(value) do if not profiles.ranges[field] then return false end end
+                for field, range in pairs(profiles.ranges) do
+                    local v = value[field]
+                    if not number(v, range[1], range[2]) then return false end
+                    local index = (v - range[1]) / range[3]
+                    if math.abs(index - math.round(index)) > .0001 then return false end
+                end
+            end
+        end
+        if data.options.appleBinding ~= "" and data.options.appleBinding == data.options.pearlBinding then return false end
+        for k, v in pairs(data.positions) do
+            if (k ~= "Launcher" and k ~= "Elytra" and k ~= "Wind" and k ~= "Mace") or type(v) ~= "table"
+                or not number(v.x, 0, 1) or not number(v.y, 0, 1) then return false end
+        end
+        for k in pairs(data.actions) do if not profiles.actions[k] then return false end end
+        for k in pairs(profiles.actions) do if type(data.actions[k]) ~= "boolean" then return false end end
+        return true
+    end
+    local function apply(data)
+        for k, v in pairs(data.options) do settings[k] = type(v) == "table" and table.clone(v) or v end
+        for _, key in ipairs({"weather", "shader", "sky"}) do
+            if not onWorldSettingsChanged(key) then error("Cannot apply " .. key, 0) end
+        end
+        applyTheme(settings.theme)
+        for k, entry in pairs(profiles.options) do entry.label.Text = tostring(settings[k]) end
+        utility.refreshCosmeticBindings()
+        utility.updateAspect()
+        if not settings.quickMaceEnabled and utility.clearQuickMace then utility.clearQuickMace() end
+        utility.quickMaceStatus.Text = settings.quickMaceEnabled and "Tap MACE / press V" or "Disabled"
+        for _, refresh in pairs(valueLabels) do refresh() end
+        for k, paint in pairs(profiles.switches) do paint(settings[k], false) end
+        utility.paintWorldParticles(settings.worldParticles, false)
+        utility.worldParticleInfo.Text = settings.worldParticles and "Floating particles / theme color" or "Disabled"
+        paintESP(settings.esp, false)
+        watermarkOn, hudOn = data.watermark, data.hud
+        paintWatermark(watermarkOn, false); paintHud(hudOn, false)
+        watermark.Visible = watermarkOn
+        clearTarget()
+        for _, key in ipairs({"Launcher", "Elytra", "Wind", "Mace"}) do
+            local p = data.positions[key]
+            savedMobileLayout[key] = p and Vector2.new(p.x, p.y) or nil
+            gui:SetAttribute("LucidPosition" .. key, savedMobileLayout[key])
+        end
+        resizeMobile("elytraButtonSize"); resizeMobile("windButtonSize"); utility.refreshLayout()
+        for _, key in ipairs({"aim", "trigger", "mace", "totem", "potion", "elytra", "wind"}) do
+            local action = profiles.actions[key]
+            if action.read() ~= data.actions[key] then
+                action.toggle()
+                if action.read() ~= data.actions[key] then error("Unavailable: " .. key, 0) end
+            end
+        end
+    end
+    local function restore(data)
+        if not valid(data) then return false, "Invalid profile or version" end
+        if utility.busy or utility.layoutEditing then return false, "Finish current action first" end
+        local previous = capture()
+        local ok, err = pcall(apply, data)
+        if not ok then
+            local undone = pcall(apply, previous)
+            return false, undone and tostring(err) or "Restore incomplete. Check settings."
+        end
+        return true
+    end
+    local function decode(raw)
+        if type(raw) ~= "string" or #raw == 0 or #raw > 16384 then return nil end
+        local ok, v = pcall(http.JSONDecode, http, raw)
+        if not ok then return nil end
+        if type(v) == "table" and v.format == "LUCID98" and type(v.options) == "table" then
+            for _, key in ipairs({"aimRange", "triggerRange", "appleSkin", "pearlSkin", "appleBinding", "pearlBinding",
+                "practiceBounds", "aspectMode", "aspectWidth", "aspectHeight", "quickMaceEnabled", "quickMaceMode", "elytraMacePrep"}) do
+                if v.options[key] == nil then v.options[key] = defaults.options[key] end
+            end
+        end
+        if valid(v) then return v end
+    end
+    local function encode()
+        local data = capture()
+        assert(valid(data), "Invalid setting")
+        local raw = http:JSONEncode(data)
+        assert(decode(raw), "Profile validation failed")
+        return raw
+    end
+    local function filename(i) return "LUCID_98_profile_" .. i .. ".json" end
+    local function save(i)
+        local raw = encode()
+        profiles.cache[i] = raw
+        gui:SetAttribute("Lucid98Slot" .. i, raw)
+        if type(writefile) == "function" and type(readfile) == "function" then
+            local ok = pcall(function()
+                local path = filename(i)
+                local exists, old = pcall(readfile, path)
+                if exists and old ~= nil and not decode(old) then error("Unknown file") end
+                if not exists and type(isfile) == "function" and isfile(path) then error("Cannot read") end
+                writefile(path, raw)
+                assert(readfile(path) == raw)
+            end)
+            if ok then return "Saved " .. i .. " to disk" end
+        end
+        return "Slot " .. i .. " saved in session only"
+    end
+    local function load(i)
+        local raw = profiles.cache[i]
+        if not raw and type(readfile) == "function" then
+            local ok, value = pcall(readfile, filename(i))
+            if ok then raw = value end
+        end
+        if not raw then return false, "Empty or unreadable slot" end
+        local ok, err = restore(decode(raw))
+        return ok, err or "Loaded " .. i
+    end
+    local function control(text, x, y, width)
+        local button = plainButton(page, text, UDim2.fromOffset(x, y), UDim2.fromOffset(width, 28))
+        button.BackgroundTransparency = .24; button.TextSize = 11
+        return button
+    end
+    label(page, "THEME", 10, UDim2.fromOffset(3, 0), UDim2.fromOffset(120, 16), palette.muted, Enum.Font.GothamBold)
+    for i, name in ipairs(order) do
+        local button = control(name, 2 + ((i - 1) % 4) * 64, 19 + math.floor((i - 1) / 4) * 32, 60)
+        button.TextSize = 10
+        local line = make("Frame", button, {BorderSizePixel = 0, Position = UDim2.fromOffset(6, 23), Size = UDim2.fromOffset(48, 2),
+            BackgroundColor3 = Color3.new(1,1,1)})
+        make("UIGradient", line, {Color = ColorSequence.new(rgb(themes[name][1]), rgb(themes[name][2]))})
+        make("UIStroke", button, {Name = "BorderMark", ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Thickness = 1, Transparency = .2})
+        swatches[name] = button
+        button.Activated:Connect(function() applyTheme(name) end)
+    end
+    local message = label(page, "Choose a slot to save or load", 11, UDim2.fromOffset(3, 87), UDim2.fromOffset(249, 20), palette.muted)
+    local selector = control("Slot 1  >", 2, 112, 72)
+    local saveBtn = control("Save", 78, 112, 54)
+    local loadBtn = control("Load", 136, 112, 54)
+    local resetBtn = control("Reset", 194, 112, 60)
+    local transfer = make("TextBox", page, {Name = "ProfileJSON", PlaceholderText = "Paste profile JSON here", Text = "",
+        ClearTextOnFocus = false, MultiLine = false, TextWrapped = false, TextSize = 11, Font = Enum.Font.Code, TextColor3 = palette.text,
+        Position = UDim2.fromOffset(2, 149), Size = UDim2.fromOffset(252, 29), TextXAlignment = Enum.TextXAlignment.Left,
+        ClipsDescendants = true, BackgroundColor3 = palette.surface, BorderSizePixel = 0})
+    round(transfer, 5)
+    make("UIPadding", transfer, {PaddingLeft = UDim.new(0, 7), PaddingRight = UDim.new(0, 7)})
+    local exportBtn = control("Export JSON", 2, 184, 124)
+    local importBtn = control("Apply JSON", 130, 184, 124)
+    local help = label(page, "Save replaces the selected slot. Load and Apply restore all switches. Reset restores defaults without erasing slots. If disk access is unavailable, export before leaving.", 11,
+        UDim2.fromOffset(4, 220), UDim2.fromOffset(246, 80), palette.muted)
+    help.TextWrapped = true; help.TextTruncate = Enum.TextTruncate.None
+    local working = false
+    local function bind(btn, run)
+        btn.Activated:Connect(function()
+            if working then return end
+            working = true
+            local ok, success, text = pcall(run)
+            working = false
+            message.TextColor3 = ok and success and palette.accent or palette.error
+            message.Text = ok and text or "Profile error. Check console."
+            if not ok then warn("[LUCID Configs]", success) end
+        end)
+    end
+    bind(selector, function()
+        slot = slot % 3 + 1; selector.Text = "Slot " .. slot .. "  >"
+        return true, "Selected slot " .. slot
+    end)
+    bind(saveBtn, function() return true, save(slot) end)
+    bind(loadBtn, function() return load(slot) end)
+    bind(resetBtn, function()
+        local ok, err = restore(defaults)
+        return ok, err or "Defaults restored"
+    end)
+    bind(exportBtn, function()
+        local raw = encode()
+        transfer.Text = raw
+        if type(setclipboard) == "function" and pcall(setclipboard, raw) then return true, "Profile copied" end
+        transfer:CaptureFocus(); transfer.CursorPosition = #raw + 1; transfer.SelectionStart = 1
+        return true, "Copy selected JSON"
+    end)
+    bind(importBtn, function()
+        local ok, err = restore(decode(transfer.Text))
+        return ok, err or "Applied. Save to keep it."
+    end)
+    applyTheme(settings.theme)
+end
+
+scopeLabel.Text = "READY  9.24"
+print("[LUCID 9.24] Core and visuals initialized")
