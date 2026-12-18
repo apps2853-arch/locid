@@ -2905,7 +2905,7 @@ end)
 
 -- Utilities use the game's own inventory/effect/input methods. No new attack,
 -- throw, slot or inventory packets are constructed by these utilities.
-do
+(function()
     local UTILITY_STEP="LucidPracticeUtilities"..utility.renderSuffix
     local nextTotem,nextPotion=0,0
     local retryEffect={speed=0,strength=0}
@@ -3539,7 +3539,7 @@ do
         RunService:UnbindFromRenderStep(UTILITY_STEP)
         if transaction then pcall(endTransaction,transaction,"Disabled") end
     end)
-end
+end)()
 
 -- A user-operated quick-select/use shortcut. Selection and throwing require
 -- separate taps; normal aim, animation and cooldown are not overridden.
