@@ -717,6 +717,7 @@ local settings = {
 }
 -- Additional visual settings share the existing profile and input system.
 profiles.extraVisuals={
+    customSounds=false,hitSound="Bonk",killSound="Vine Boom",deathSound="Bruh",soundVolume="50%",soundScope="Target",
     arcOn=false,arcMode="Оба",arcSpeed="30",arcGravity="12",noRenderFire=false,shareWear="Off",
     aimFeel="Normal",shieldMode="Off",petMode="Ground",
     lastHitOn=false,lastHitMode="Удержание",lastHitSeconds="2",noSlowOn=false,
@@ -1393,6 +1394,7 @@ local hudButton, _, paintHud = createSwitch(visualPage, "Target HUD", "", 224, 2
     local function addVisualSwitch(name, key, detail, y, height)
         local row, info, paint = createSwitch(visualPage, name, detail, y, height)
         if key == "wetGround" then utility.wetInfo = info end
+        if key == "customSounds" then utility.soundInfo = info end
         if key == "hitEffects" or key == "killEffects" or key == "jumpParticles" or key == "placeEffect" or key == "blockOutline" then
             profiles.binds.rows[row].activeWhen = function() return settings[key] and not profiles.performance.paused(key) end
         end
@@ -1401,10 +1403,27 @@ local hudButton, _, paintHud = createSwitch(visualPage, "Target HUD", "", 224, 2
         profiles.binds.connect(row, function()
             settings[key] = not settings[key]
             paint(settings[key], false)
+            if key=="customSounds" and utility.prepareSounds then utility.prepareSounds() end
         end)
     end
     addVisualSwitch("Hit Effects", "hitEffects", "Server-confirmed target hurt", 1800, 38)
     addVisualSwitch("Kill Effects", "killEffects", "Server-confirmed target death", 1840, 38)
+    addVisualSwitch("Custom Sounds", "customSounds", "Выключено", 1980, 38)
+    local soundChoices={"Bonk","Metal Clang","Vine Boom","Bruh","Boing","Sad Trombone","Off"}
+    local function soundChanged()
+        if utility.prepareSounds then utility.prepareSounds() end
+    end
+    cycleRow(visualPage,"Hit sound","hitSound",soundChoices,0,36,soundChanged)
+    cycleRow(visualPage,"Kill sound","killSound",soundChoices,0,36,soundChanged)
+    cycleRow(visualPage,"Death sound","deathSound",soundChoices,0,36,soundChanged)
+    cycleRow(visualPage,"Sound volume","soundVolume",{"25%","50%","75%","100%"},0,36,soundChanged)
+    cycleRow(visualPage,"Sound scope","soundScope",{"Target","Nearby"},0,36)
+    for _,spec in ipairs({{"hit","Preview hit"},{"kill","Preview kill"},{"death","Preview death"}}) do
+        local kind,title=spec[1],spec[2]
+        local row=plainButton(visualPage,"▶ "..title,UDim2.fromOffset(0,0),UDim2.new(1,-5,0,33))
+        row.Name="Option:"..title
+        profiles.lifecycle.connect(row.Activated,function() if utility.previewSound then utility.previewSound(kind) end end)
+    end
     cycleRow(visualPage, "Hit style", "hitStyle", {"Starburst","Crosscut","Bubbles"}, 1880, 27)
     cycleRow(visualPage, "Kill style", "killStyle", {"Ascension","Vortex","Shockwave"}, 1910, 27)
     cycleRow(visualPage, "Impact color", "impactColor", {"Theme","White","Cyan","Pink","Gold","Rainbow"}, 1940, 27)
@@ -2057,6 +2076,7 @@ end)
         {"Aurora Sky", {"Aurora Sky", "Aurora intensity"}},
         {"Wet Ground", {"Puddle density", "Surface finish"}, "Also active during Heavy Rain when Rain puddles is Auto."},
         {"World Palette", {"World Palette", "Palette strength"}},
+        {"Custom Sounds", {"Hit sound","Kill sound","Death sound","Sound volume","Sound scope","Preview hit","Preview kill","Preview death"}, "Target: sounds on the aimed target. Nearby: events within 8 blocks. Death sound is for your own death."},
         {"Hit Effects", {"Hit style", "Impact color", "Impact density"}},
         {"Kill Effects", {"Kill style"}, "Uses shared impact color and density. Server death event; targets only."},
         {"Jump particles", {"Jump density"}}, {"Place Effect", {"Place fade"}},
@@ -10140,6 +10160,245 @@ end)()
     if not ok then warn("[LUCID World Palette startup]", err) end
 end)()
 
+-- === CUSTOM COMBAT SOUNDS (local audio only) ===
+;(function()
+    local soundService=game:GetService("SoundService")
+    local contentProvider=game:GetService("ContentProvider")
+    local player=Players.LocalPlayer
+    local assets={
+        ["Bonk"]="130944130",["Metal Clang"]="108682776074559",
+        ["Vine Boom"]="99990312899244",["Bruh"]="116596558587420",
+        ["Boing"]="2772396665",["Sad Trombone"]="116298781032555"
+    }
+    -- Original compact MP3 effects, used if a catalog sound cannot be loaded
+    -- and the client supports loading local audio files.
+    local localPacked=[==[{"Bonk":"SUQzBAAAAAAAIlRTU0UAAAAOAAADTGF2ZjYxLjcuMTAzAAAAAAAAAAAAAAD/83DAAAAAAAAAAAAASW5mbwAAAA8AAAAPAAAFTgAxMTExMTE/Pz8/Pz8/Tk5OTk5OXV1dXV1dXWxsbGxsbGx6enp6enqJiYmJiYmJmJiYmJiYmKenp6enp7a2tra2trbExMTExMTE09PT09PT4uLi4uLi4vHx8fHx8fH///////8AAAAATGF2YzYxLjE5AAAAAAAAAAAAAAAAJAPwAAAAAAAABU5q+uMNAAAAAAAAAAAAAAAAAP/zMMQACzBOyHVGGAAAC7QQHsmTJ6xAgAwsmTvfEEw+IDnBBxQ5E5sMco5uD/4P9/WD9onP/g+//6WWlKWyS2S22yWSyWgACW8G2bR+0f/zMsQUE3jXLl+PSAIrThunNSKR2yy8Cz6oX+6r6Sz075jN1r6vZ9dKARGsbFAAZG49JBYtFhgHVY9T1HnjlKYX6Sqbd1sa4FnWpZ9qAKD/8zDECA94quZ/z2AADMU+N+C9DdcmFfM4L1U11SPmqlIU+LE/YWECp71WVlmiOZW/4HhwMiUjJCJ9NrDv6/////vTQSMjkkkwDFnMAOX/8zLECw/gqsW8Dh4icoiD+GdP/bf7aVo7lVqU5RxXrmCy+54surYfORZpIOhJ4lWdW56Q08NK4Blqga5EO449/tUoJR7XD//AAfUoShOx//MwxA0RYK6+Xh4eInG5KyAhUPcS038pAYICShskqIJrFt8a3AFitvXxGt/1h0sk8waZzoNjYuwSgqqtQdeyAjxGVxEipYlBMCJtkgAx//MwxAgPSJ5AAPcwTAgWjIfRv+tDGDOCsHB000wEtT80DMUABNdwH/kkqd0wCIjX46NosJ+9bkuX/ruo+Cgz1nv0Kn1bk9KOw4PC8AwA//MyxAsOqJowANe4IIUE5apNzC4BnMHho3+7TDSyPmjcxWAFNZq7ZlLPiUXmNBQXljl3VWHv//7u4mNe7XacFeSMojAOMAAEEwKRWjl7sP/zMMQSDgiSJAD3DlEDEBBiBgxOpNoy2TzXL4MFgVSxr7uRu7RoomZhimpF7GdQj+oALSqGYacFaQiABAIEBgWB2mx1FKYawGYwJDiJtP/zMMQaDSiWJAD3FEzHRDOHD8aGKzoFo7FaUkICHiGBcSnN/ePrf12NQy7TDS9xiyYHIZxqOxUGHKA8DRacYHxh0lGQSWW2azDVXX3IbP/zMsQmDfheHADHuCAEAqcM/ac/V/b/u3/R1f03f9woBOBS01LGnJQTGAkCeZACMoYGyIg4DhaRJ7sP/U3rf6mWK2dnv29P/+v/19X9P/z/8zDEMAwoXig09vJA/aallz8suLSmBGCwY5qxBMJcCR8jaUAZE8wjNGTCgsJe7N/EaNTknfy3/Uxn3f7mx3sRSqK01x4EuCzxikJhnxr/8zLEQAyomhgA9spE+YwAibR4dMQo+lrE5eLwjzYRFsd02am6v7b/Gf2fr/s/UPoOPXf7YAVBVnqTxt7H7MgulOJAsqEzzq3uz2ez1btR//MwxE8L4F4cAO6QROnc9yr5FZ3kf/Wd+HU/8NVhQ0yAlSGQN2ZmAK6cC3m9YKsMnKlsnanYvNgDKwHFC6SaSaS6ai8HsyVSSqDH/6oN//MwxGALqDo4fh5SCFV0qkxBTUUzLjEwMKqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq//MyxHIM+JU9QMYSEaqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqg==","Metal Clang":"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","Vine Boom":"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","Boing":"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","Bruh":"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","Sad Trombone":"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"}]==]
+    local localAudio
+    local pool,focused,nearby,localIds,allSounds={},{},{},{},{}
+    local closed=false
+    local lastPlay={hit=-math.huge,kill=-math.huge,death=-math.huge}
+    local keys={hit="hitSound",kill="killSound",death="deathSound"}
+    local function status(text)
+        if utility.soundInfo then utility.soundInfo.Text=text end
+    end
+    local function decode(s)
+        local alphabet="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+        local lookup={}
+        for i=1,64 do lookup[string.byte(alphabet,i)]=i-1 end
+        local n=math.floor(#s/4)*3
+        if s:sub(-1)=="=" then n=n-1 end
+        if s:sub(-2,-2)=="=" then n=n-1 end
+        local out=buffer.create(n)
+        local j=0
+        for i=1,#s,4 do
+            local a,b,c,d=string.byte(s,i,i+3)
+            local v=(lookup[a] or 0)*262144+(lookup[b] or 0)*4096+(lookup[c] or 0)*64+(lookup[d] or 0)
+            if j<n then buffer.writeu8(out,j,math.floor(v/65536)%256);j=j+1 end
+            if j<n then buffer.writeu8(out,j,math.floor(v/256)%256);j=j+1 end
+            if j<n then buffer.writeu8(out,j,v%256);j=j+1 end
+        end
+        return buffer.tostring(out)
+    end
+    local function localId(name)
+        local getAsset=type(getcustomasset)=="function" and getcustomasset or (type(getsynasset)=="function" and getsynasset)
+        if not getAsset or type(writefile)~="function" then return nil end
+        if not localAudio then localAudio=game:GetService("HttpService"):JSONDecode(localPacked);localPacked=nil end
+        local payload=localAudio[name]
+        if not payload then return nil end
+        local path="LUCID_OriginalSFX_"..name:gsub("[^%w]","").."_v1.mp3"
+        local exists=type(isfile)=="function" and isfile(path)
+        if not exists then writefile(path,decode(payload)) end
+        local id=getAsset(path)
+        return type(id)=="string" and id~="" and id or nil
+    end
+    local function createLoaded(id,name,timeout)
+        local sound=Instance.new("Sound")
+        allSounds[sound]=true
+        sound.Name="LucidSFX_"..name:gsub("[^%w]","")
+        sound.SoundId=id
+        sound.Volume=0
+        sound.Looped=false
+        sound.Parent=soundService
+        profiles.lifecycle.spawn(function()
+            pcall(function() contentProvider:PreloadAsync({sound}) end)
+        end)
+        local deadline=time()+timeout
+        while not closed and not sound.IsLoaded and time()<deadline do task.wait(.05) end
+        if not closed and sound.IsLoaded then return sound end
+        allSounds[sound]=nil;sound:Destroy()
+    end
+    local function playLoaded(sound)
+        if closed or not sound or not sound.Parent then return end
+        local ok,err=pcall(function()
+            sound.Volume=math.clamp((tonumber(tostring(settings.soundVolume):match("%d+")) or 50)/100,0,1)
+            sound:Stop()
+            sound.TimePosition=0
+            sound:Play()
+        end)
+        if not ok then warn("[LUCID Custom Sounds]",err) end
+    end
+    local function prepare(name,wanted)
+        if closed or not assets[name] then return end
+        local state=pool[name]
+        if state and state.sound then
+            if wanted then playLoaded(state.sound) end
+            return
+        end
+        if state and state.loading then
+            if wanted then state.pending=wanted end
+            return
+        end
+        if state and (state.retry or 0)>time() then
+            if wanted and wanted.preview then status("Аудио недоступно · "..name) end
+            return
+        end
+        state={loading=true,pending=wanted};pool[name]=state
+        status("Загрузка · "..name)
+        profiles.lifecycle.spawn(function()
+            local ok,sound=pcall(createLoaded,"rbxassetid://"..assets[name],name,2.4)
+            if not ok then sound=nil end
+            local fallback=false
+            if not sound and not closed then
+                local success,id=pcall(localId,name)
+                if success and id then
+                    local loaded,result=pcall(createLoaded,id,name,1.8)
+                    if loaded then sound=result;fallback=result~=nil end
+                end
+            end
+            state.loading=false
+            if closed then if sound then sound:Destroy() end;return end
+            if sound then
+                state.sound=sound
+                status((fallback and "Локальный звук · " or "Готово · ")..name)
+                local pending=state.pending
+                if pending and (pending.preview or (settings.customSounds and settings[keys[pending.kind]]==name and time()-pending.at<1.6)) then
+                    playLoaded(sound)
+                end
+            else
+                state.retry=time()+15
+                status("Аудио недоступно · "..name)
+                warn("[LUCID Custom Sounds] Audio unavailable",name)
+            end
+            state.pending=nil
+        end)
+    end
+    function utility.prepareSounds()
+        if not settings.customSounds then
+            for _,state in pairs(pool) do if state.sound then state.sound:Stop() end;state.pending=nil end
+            status("Выключено")
+            return
+        end
+        for _,key in pairs(keys) do
+            local name=settings[key]
+            if assets[name] then prepare(name) end
+        end
+    end
+    function utility.previewSound(kind)
+        local name=settings[keys[kind]]
+        if not assets[name] then status("Выбран звук Off");return end
+        prepare(name,{preview=true,kind=kind,at=time()})
+    end
+    local function trigger(kind)
+        if not settings.customSounds or closed then return end
+        local name=settings[keys[kind]]
+        if not assets[name] then return end
+        local now=time()
+        if now-lastPlay[kind]<(kind=="hit" and .13 or kind=="death" and 1.5 or .65) then return end
+        lastPlay[kind]=now
+        prepare(name,{kind=kind,at=now})
+    end
+    local function isMe(e)
+        if type(e)~="table" then return false end
+        local p=e.player
+        return p==player or p==player.UserId or p==tostring(player.UserId) or p==player.Name
+            or (type(p)=="table" and (p.UserId==player.UserId or p.userId==player.UserId))
+            or e.isLocalPlayer==true
+    end
+    local function currentTarget()
+        local ok,e=pcall(M.Combat.getTargetedEntity_5,8)
+        return ok and type(e)=="table" and e.id~=nil and not isMe(e) and e.id or nil
+    end
+    local function eligible(id)
+        if id==nil then return false end
+        local now=time()
+        if settings.soundScope=="Nearby" then
+            if nearby[id] and now-nearby[id]<1.4 then return true end
+            local ok,e=pcall(M.Entities.getEntityView,id)
+            return ok and type(e)=="table" and not isMe(e) and typeof(e.position)=="Vector3"
+                and (e.position-M.Movement.getEyePosition_5()).Magnitude<=8
+        end
+        if id==currentTarget() then return true end
+        return focused[id] and now-focused[id]<1.25
+    end
+    function utility.soundOnHurt(payload,packets)
+        if not settings.customSounds then return end
+        for _,record in pairs(packets.decodeHurtList(payload)) do
+            if eligible(record.id) then trigger("hit");return end
+        end
+    end
+    function utility.soundOnDied(id)
+        if not settings.customSounds or id==nil then return end
+        local ok,e=pcall(M.Entities.getEntityView,id)
+        if (ok and isMe(e)) or (localIds[id] and time()-localIds[id]<2) then
+            trigger("death")
+        elseif eligible(id) then trigger("kill") end
+        focused[id]=nil;nearby[id]=nil;localIds[id]=nil
+    end
+    -- Read-only target/identity cache; no changes to attack or damage handling.
+    local elapsed=0
+    profiles.lifecycle.connect(RunService.Heartbeat,function(dt)
+        if not settings.customSounds then
+            if next(focused) or next(nearby) or next(localIds) then table.clear(focused);table.clear(nearby);table.clear(localIds) end
+            return
+        end
+        elapsed=elapsed+dt
+        if elapsed<.12 then return end
+        elapsed=0
+        local now=time()
+        local ok,err=pcall(function()
+            if not M.Physics.isWorldLoaded() then table.clear(focused);table.clear(nearby);table.clear(localIds);return end
+            local id=currentTarget()
+            if id then focused[id]=now end
+            for key,at in pairs(focused) do if now-at>1.3 then focused[key]=nil end end
+            for key,at in pairs(nearby) do if now-at>1.5 then nearby[key]=nil end end
+            for key,at in pairs(localIds) do if now-at>2 then localIds[key]=nil end end
+            local eye=M.Movement.getEyePosition_5()
+            for _,e in pairs(M.Entities.getEntityViewList_5()) do
+                if type(e)=="table" and e.id~=nil then
+                    if isMe(e) then localIds[e.id]=now
+                    elseif settings.soundScope=="Nearby" and typeof(e.position)=="Vector3" and (e.position-eye).Magnitude<=8 then nearby[e.id]=now end
+                end
+            end
+        end)
+        if not ok then -- Missing entity data never interrupts the other features.
+            table.clear(focused);table.clear(nearby)
+        end
+    end)
+    local deathConn,childConn
+    local function bindCharacter(char)
+        if deathConn then deathConn:Disconnect();deathConn=nil end
+        if childConn then childConn:Disconnect();childConn=nil end
+        local function bindHumanoid(h)
+            if h:IsA("Humanoid") and not deathConn then
+                deathConn=profiles.lifecycle.connect(h.Died,function() trigger("death") end)
+            end
+        end
+        if char then
+            local h=char:FindFirstChildOfClass("Humanoid")
+            if h then bindHumanoid(h) end
+            childConn=profiles.lifecycle.connect(char.ChildAdded,bindHumanoid)
+        end
+    end
+    bindCharacter(player.Character)
+    profiles.lifecycle.connect(player.CharacterAdded,bindCharacter)
+    profiles.lifecycle.onUnload(function()
+        closed=true
+        for sound in pairs(allSounds) do pcall(function() sound:Destroy() end) end
+        table.clear(allSounds);table.clear(pool)
+    end)
+    if settings.customSounds then utility.prepareSounds() end
+end)()
+
 -- === IMPACT EFFECTS ===
 ;(function()
     local folder = make("Folder", workspace, {Name = "LucidImpactEffects"})
@@ -10358,9 +10617,11 @@ end)()
         if center then burst(center, settings.killStyle, true) end
     end
     local function onHurt(payload)
+        if settings.customSounds and utility.soundOnHurt then safe(utility.soundOnHurt,payload,packets) end
         if not profiles.performance.paused("hitEffects") and settings.hitEffects then safe(hurt,payload) end
     end
     local function onDied(id)
+        if settings.customSounds and utility.soundOnDied then safe(utility.soundOnDied,id) end
         if not profiles.performance.paused("killEffects") and settings.killEffects then safe(died,id) end
     end
     network.Connect("server_entity_hurt", onHurt)
@@ -10586,6 +10847,7 @@ if profiles.lifecycle.state ~= "active" then return end
         for k, v in pairs(data.options) do settings[k] = type(v) == "table" and table.clone(v) or v end
         utility.resetLastHit()
         utility.refreshWeb()
+        if utility.prepareSounds then utility.prepareSounds() end
         utility.resetAutoTool()
         profiles.binds.syncShortcuts()
         utility.updateTouchMode()
