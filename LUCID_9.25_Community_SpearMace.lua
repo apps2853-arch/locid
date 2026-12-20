@@ -12,7 +12,7 @@ local function lucidStyle(input)
     local function choice(k,values)
         if type(input[k])=="string" and table.find(values,input[k]) then out[k]=input[k] end
     end
-    choice("pet",{"Cat","Fox","Bunny","Sprout","Robot","Drum"})
+    choice("pet",{"Cat","Fox","Bunny","Sprout","Robot","Drum","LARP 333"})
     choice("hat",{"Top Hat","Crown","Wizard"})
     choice("tint",{"Violet","Mint","Rose","Ice"})
     choice("wing",{"Classic","Seraph"})
@@ -1564,7 +1564,7 @@ end
     toggle("Питомец","petOn","Спутник рядом с тобой",refreshWear)
     cycleRow(visualPage,"Передвижение","petMode",{"Ground","Fly"},0,36,refreshWear)
     toggle("Шляпа","hatOn","Головной убор",refreshWear)
-    cycleRow(visualPage,"Вид питомца","petKind",{"Cat","Fox","Bunny","Sprout","Robot","Drum"},0,36,refreshWear)
+    cycleRow(visualPage,"Вид питомца","petKind",{"Cat","Fox","Bunny","Sprout","Robot","Drum","LARP 333"},0,36,refreshWear)
     cycleRow(visualPage,"Размер питомца","petSize",{"0.7","1","1.3","1.6"},0,36,refreshWear)
     cycleRow(visualPage,"Сторона","petSide",{"Left","Right"},0,36,refreshWear)
     cycleRow(visualPage,"Головной убор","hatKind",{"Crown","Top Hat","Wizard"},0,36,refreshWear)
@@ -4264,6 +4264,37 @@ end)()
                     for i=1,7 do disc(.13+i*.11,1.20-i*.14,.12,color) end
                     piece(0,.98,0,.17,.17,.17,cream,0,Enum.PartType.Ball)
                 end
+            elseif style=="LARP 333" then
+                local wood=Color3.fromRGB(173,112,62)
+                local dark=Color3.fromRGB(100,58,32)
+                local cap=Color3.fromRGB(19,19,22)
+                piece(0,.15,0,.68,1.08,.61,wood,0,Enum.PartType.Ball)
+                piece(0,.04,0,.62,.75,.56,wood)
+                for _,side in ipairs({-1,1}) do
+                    piece(side*.16,.30,-.285,.20,.25,.10,cream,0,Enum.PartType.Ball)
+                    piece(side*.16,.30,-.345,.10,.14,.05,black,0,Enum.PartType.Ball)
+                    piece(side*.38,-.03,0,.13,.48,.14,wood).Name=side<0 and "LarpArmL" or "LarpArmR"
+                    piece(side*.187,-.49,0,.16,.29,.17,wood)
+                    piece(side*.187,-.55,-.05,.20,.18,.27,dark).Name=side<0 and "FootL" or "FootR"
+                end
+                piece(0,.08,-.29,.24,.055,.05,dark)
+                disc(.69,.75,.12,cap)
+                piece(0,.79,0,.67,.29,.65,cap,0,Enum.PartType.Ball)
+                piece(0,.66,-.39,.66,.055,.40,cap)
+                local logo=piece(0,.78,-.31,.43,.16,.025,cap)
+                local face=Instance.new("SurfaceGui")
+                face.Face=Enum.NormalId.Front
+                face.CanvasSize=Vector2.new(256,96)
+                face.Parent=logo
+                local label=Instance.new("TextLabel")
+                label.Size=UDim2.fromScale(1,1)
+                label.BackgroundTransparency=1
+                label.Text="LARP"
+                label.TextColor3=Color3.new(1,1,1)
+                label.Font=Enum.Font.GothamBlack
+                label.TextScaled=true
+                label.Parent=face
+                piece(.49,-.10,-.09,.12,.57,.12,dark).Name="LarpBat"
             elseif style=="Drum" then
                 local wood=Color3.fromRGB(162,85,47)
                 local light=Color3.fromRGB(229,161,91)
@@ -4328,6 +4359,22 @@ end)()
             return model
         end
         utility.makeAccessory=build
+        function utility.animateLarp(model,s,stride,phase)
+            if model.Name~="LucidLARP 333" then return end
+            local base=model:GetPivot()
+            local t=time()*5
+            for _,side in ipairs({-1,1}) do
+                local arm=model:FindFirstChild(side<0 and "LarpArmL" or "LarpArmR")
+                local angle=stride>.12 and math.sin(phase)*side*.65 or math.sin(t)*.65
+                local roll=stride>.12 and side*.12 or side*(.55+.75*math.sin(t+side*1.3))
+                local joint=base*CFrame.new(side*.38*s,.18*s,0)*CFrame.Angles(angle,0,roll)
+                if arm then arm.CFrame=joint*CFrame.new(0,-.21*s,0) end
+                if side==1 then
+                    local bat=model:FindFirstChild("LarpBat")
+                    if bat then bat.CFrame=joint*CFrame.new(.10*s,-.30*s,-.09*s)*CFrame.Angles(0,0,.35) end
+                end
+            end
+        end
         function utility.walkPet(state,model,origin,dir,u,s,dt,ignore)
             local target=(origin*CFrame.new(dir*u*.86,0,u*.43)).Position
             local prev=state.place
@@ -4389,6 +4436,12 @@ end)()
                         *CFrame.Angles(dir*.27*step*raise,0,0)
                 end
             end
+            if model.Name=="LucidLARP 333" then
+                if stride<=.12 then
+                    model:PivotTo(model:GetPivot()*CFrame.new(0,.09*s*math.abs(math.sin(now*5)),0)*CFrame.Angles(0,0,.13*math.sin(now*5)))
+                end
+                utility.animateLarp(model,s,stride,phase)
+            end
             if not model.Parent then model.Parent=workspace end
         end
         local walking={}
@@ -4445,6 +4498,7 @@ end)()
                 if not follow or (follow.Position-goal.Position).Magnitude>unit*4 then follow=goal
                 else follow=follow:Lerp(goal,1-math.exp(-11*dt)) end
                 pet:PivotTo(follow*CFrame.Angles(0,-dir*.18,.04*math.sin(time()*2.2)))
+                utility.animateLarp(pet,unit/3*tonumber(settings.petSize),0,0)
                 if not pet.Parent then pet.Parent=workspace end
             end
         end
