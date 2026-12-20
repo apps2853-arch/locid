@@ -724,6 +724,9 @@ local settings = {
 profiles.extraVisuals={
     customSounds=false,hitSound="Bonk",killSound="Vine Boom",deathSound="Bruh",soundVolume="50%",soundScope="Target",
     noParticles=true,particleScope="Все",ownHitFX="Выкл",totemFX=true,totemColor="Emerald",
+    hudTargetMode="Auto",hudTargetX=50,hudTargetY=63,hudTargetScale=100,
+    hudBindsMode="Auto",hudBindsX=85,hudBindsY=25,hudBindsScale=100,
+    hudBadgeMode="Auto",hudBadgeX=50,hudBadgeY=7,hudBadgeScale=100,
     arcOn=false,arcMode="Оба",arcSpeed="30",arcGravity="12",noRenderFire=false,shareWear="Off",
     aimFeel="Classic",maceScan="360°",guiStyle="Aurora",hudStyle="Aurora",shieldMode="Off",petMode="Ground",
     lastHitOn=false,lastHitMode="Удержание",lastHitSeconds="2",noSlowOn=false,
@@ -1579,6 +1582,24 @@ end
             refresh()
         end)
     end
+    local function layoutChanged()
+        if utility.refreshHudLayout then utility.refreshHudLayout() end
+    end
+    local edit=plainButton(visualPage,"Редактор HUD",UDim2.fromOffset(0,0),UDim2.new(1,0,0,36))
+    edit.Name="Option:Редактор HUD"
+    profiles.lifecycle.connect(edit.Activated,function() if utility.openHudEditor then utility.openHudEditor() end end)
+    for _,rec in ipairs({{"Target","hudTarget"},{"Binds","hudBinds"},{"Watermark","hudBadge"}}) do
+        local name,key=rec[1],rec[2]
+        cycleRow(visualPage,name.." позиция",key.."Mode",{"Auto","Custom"},0,36,layoutChanged)
+        local function manual()
+            settings[key.."Mode"]="Custom"
+            profiles.options[key.."Mode"].label.Text="Custom"
+            layoutChanged()
+        end
+        field(name.." X (%)",key.."X",0,100,manual)
+        field(name.." Y (%)",key.."Y",0,100,manual)
+        field(name.." масштаб (%)",key.."Scale",50,180,layoutChanged)
+    end
     function utility.refreshVisualFields()
         for _,entry in pairs(fields) do entry.refresh() end
         refreshHands()
@@ -1847,6 +1868,8 @@ end)
         ["NameTag size"]="Размер надписи над манекеном.",
         ["Watermark detail"]="Какие показатели выводить рядом с логотипом.",
         ["HUD size"]="Размер карточки цели.",
+        ["HUD Layout"]="Перетаскивай три карточки в редакторе. Или задай центр по X/Y в процентах и масштаб от 50 до 180%. Auto восстанавливает стандартную позицию.",
+        ["Редактор HUD"]="Доступен с мышью и на телефоне. Выбери карточку, затем перетащи или измени размер кнопками + / −.",
         ["Key Bind position"]="Угол экрана для списка активных клавиш.",
         ["Key Bind size"]="Размер списка активных клавиш.",
         ["Edit hand"]="Выбор основной или второй руки.",
@@ -2115,6 +2138,7 @@ end)
         {"Practice Bounds", {}, "Read-only movement hull estimate. Green/red shows native reach for the aimed target."},
         {"Dummy NameTags", {"NameTag size"}}, {"Watermark", {"Watermark detail"}}, {"Target HUD", {"HUD size"}},
         {"Key Bind HUD", {"Key Bind position", "Key Bind size"}},
+        {"HUD Layout",{"Редактор HUD","Target позиция","Target X (%)","Target Y (%)","Target масштаб (%)","Binds позиция","Binds X (%)","Binds Y (%)","Binds масштаб (%)","Watermark позиция","Watermark X (%)","Watermark Y (%)","Watermark масштаб (%)"}},
     })
     arrange(vmPage, {
         {"ViewModel", {"Edit hand", "Offset X", "Offset Y", "Offset Z", "Scale", "Pitch", "Yaw", "Roll", "Reset selected hand"}},
@@ -2304,124 +2328,124 @@ openTab("combat")
 
 -- === TARGET HUD PORTRAIT ===
 ;(function()
-    local targetHud = make("Frame", root, {
-        AnchorPoint = Vector2.new(0.5,0), Position = UDim2.fromScale(0.5,0.57),
-        Size=UDim2.fromOffset(234,67),Visible=false,
-        BackgroundColor3=palette.glass,BackgroundTransparency=.04,BorderSizePixel=0,
-    })
-    profiles.targetHud = targetHud
-    local targetScale = make("UIScale", targetHud, {Scale = 1})
-    profiles.targetScale = targetScale
-    round(targetHud,12)
-    make("UIStroke",targetHud,{Color=palette.line,Transparency=.42,Thickness=1})
-    local targetPortrait = make("Frame", targetHud, {
-        Position=UDim2.fromOffset(9,8),Size=UDim2.fromOffset(43,43),
-        BackgroundColor3=palette.surface,BorderSizePixel=0,ClipsDescendants=true,
-    })
-    round(targetPortrait,9)
-    profiles.targetPortrait=targetPortrait
-    local targetIcon=label(targetPortrait,"+",25,UDim2.fromScale(0,0),UDim2.fromScale(1,1),palette.muted,Enum.Font.Code)
-    targetIcon.TextXAlignment = Enum.TextXAlignment.Center
-    local portraitView = make("ViewportFrame", targetPortrait, {
-        Size = UDim2.fromScale(1,1), BackgroundTransparency = 1, Visible = false,
-        Ambient=Color3.fromRGB(180,180,180),LightColor=Color3.fromRGB(255,255,255),
-        LightDirection = Vector3.new(-1,-1,1),
-    })
-    local portraitCamera = make("Camera", portraitView, {FieldOfView = 33})
-    portraitView.CurrentCamera = portraitCamera
-    profiles.portraitView = portraitView
-    profiles.portraitCamera = portraitCamera
-    profiles.targetIcon = targetIcon
-    local portraitPart, portraitSource, portraitRig, portraitFindAt
+	local targetHud = make("Frame", root, {
+		AnchorPoint = Vector2.new(0.5,0), Position = UDim2.fromScale(0.5,0.57),
+		Size=UDim2.fromOffset(234,67),Visible=false,
+		BackgroundColor3=palette.glass,BackgroundTransparency=.04,BorderSizePixel=0,
+	})
+	profiles.targetHud = targetHud
+	local targetScale = make("UIScale", targetHud, {Scale = 1})
+	profiles.targetScale = targetScale
+	round(targetHud,12)
+	make("UIStroke",targetHud,{Color=palette.line,Transparency=.42,Thickness=1})
+	local targetPortrait = make("Frame", targetHud, {
+		Position=UDim2.fromOffset(9,8),Size=UDim2.fromOffset(43,43),
+		BackgroundColor3=palette.surface,BorderSizePixel=0,ClipsDescendants=true,
+	})
+	round(targetPortrait,9)
+	profiles.targetPortrait=targetPortrait
+	local targetIcon=label(targetPortrait,"+",25,UDim2.fromScale(0,0),UDim2.fromScale(1,1),palette.muted,Enum.Font.Code)
+	targetIcon.TextXAlignment = Enum.TextXAlignment.Center
+	local portraitView = make("ViewportFrame", targetPortrait, {
+		Size = UDim2.fromScale(1,1), BackgroundTransparency = 1, Visible = false,
+		Ambient=Color3.fromRGB(180,180,180),LightColor=Color3.fromRGB(255,255,255),
+		LightDirection = Vector3.new(-1,-1,1),
+	})
+	local portraitCamera = make("Camera", portraitView, {FieldOfView = 33})
+	portraitView.CurrentCamera = portraitCamera
+	profiles.portraitView = portraitView
+	profiles.portraitCamera = portraitCamera
+	profiles.targetIcon = targetIcon
+	local portraitPart, portraitSource, portraitRig, portraitFindAt
 
-    local function setPortrait(target)
-        if profiles.performance.pauseTargetEffects() then
-            if portraitPart then portraitPart:Destroy();portraitPart=nil end
-            portraitSource,portraitRig,portraitFindAt=nil,nil,nil
-            if portraitView.Visible then portraitView.Visible=false end
-            if not targetIcon.Visible then targetIcon.Visible=true end
-            return
-        end
-        local rig = target and target.highlight and target.highlight.Adornee
-        if typeof(rig) ~= "Instance" then rig = target and target.model end
-        local source = nil
-        local now=time()
-        if rig==portraitRig then
-            if portraitPart and portraitPart.Parent and portraitSource and portraitSource:IsDescendantOf(rig) then return end
-            if portraitSource==nil and portraitFindAt and now-portraitFindAt<1 then return end
-        end
-        portraitRig=rig;portraitFindAt=now
-        if typeof(rig) == "Instance" then
-            local direct = rig:FindFirstChild("Head", true) or rig:FindFirstChild("head", true)
-            if direct and direct:IsA("BasePart") then source = direct end
-            if not source then
-                for _, part in ipairs(rig:GetDescendants()) do
-                    if part:IsA("BasePart") and string.lower(part.Name):find("head", 1, true)
-                        and part.Transparency < 1 then source = part; break end
-                end
-            end
-        end
-        if source == portraitSource and portraitPart and portraitPart.Parent then return end
-        if portraitPart then portraitPart:Destroy(); portraitPart = nil end
-        portraitSource = source
-        portraitView.Visible = false
-        targetIcon.Visible = true
-        if not source or not source.Archivable then return end
-        local ok, clone = pcall(function() return source:Clone() end)
-        if not ok or not clone then return end
-        for _, child in ipairs(clone:GetDescendants()) do
-            if child.Parent and not (child:IsA("Decal") or child:IsA("Texture")
-                or child:IsA("SpecialMesh") or child:IsA("SurfaceAppearance")) then
-                child:Destroy()
-            end
-        end
-        clone.Anchored = true; clone.CanCollide = false; clone.CanTouch = false; clone.CanQuery = false
-        clone.CFrame = CFrame.identity; clone.LocalTransparencyModifier = 0
-        local size = math.max(clone.Size.X, clone.Size.Y, clone.Size.Z)
-        portraitPart = clone
-        clone.Parent = portraitView
-        portraitCamera.CFrame = CFrame.lookAt(Vector3.new(size * 0.4, size * 0.22, -size * 2.35), Vector3.zero)
-        portraitView.Visible = true
-        targetIcon.Visible = false
-    end
-    profiles.setPortrait = setPortrait
+	local function setPortrait(target)
+		if profiles.performance.pauseTargetEffects() then
+			if portraitPart then portraitPart:Destroy();portraitPart=nil end
+			portraitSource,portraitRig,portraitFindAt=nil,nil,nil
+			if portraitView.Visible then portraitView.Visible=false end
+			if not targetIcon.Visible then targetIcon.Visible=true end
+			return
+		end
+		local rig = target and target.highlight and target.highlight.Adornee
+		if typeof(rig) ~= "Instance" then rig = target and target.model end
+		local source = nil
+		local now=time()
+		if rig==portraitRig then
+			if portraitPart and portraitPart.Parent and portraitSource and portraitSource:IsDescendantOf(rig) then return end
+			if portraitSource==nil and portraitFindAt and now-portraitFindAt<1 then return end
+		end
+		portraitRig=rig;portraitFindAt=now
+		if typeof(rig) == "Instance" then
+			local direct = rig:FindFirstChild("Head", true) or rig:FindFirstChild("head", true)
+			if direct and direct:IsA("BasePart") then source = direct end
+			if not source then
+				for _, part in ipairs(rig:GetDescendants()) do
+					if part:IsA("BasePart") and string.lower(part.Name):find("head", 1, true)
+						and part.Transparency < 1 then source = part; break end
+				end
+			end
+		end
+		if source == portraitSource and portraitPart and portraitPart.Parent then return end
+		if portraitPart then portraitPart:Destroy(); portraitPart = nil end
+		portraitSource = source
+		portraitView.Visible = false
+		targetIcon.Visible = true
+		if not source or not source.Archivable then return end
+		local ok, clone = pcall(function() return source:Clone() end)
+		if not ok or not clone then return end
+		for _, child in ipairs(clone:GetDescendants()) do
+			if child.Parent and not (child:IsA("Decal") or child:IsA("Texture")
+				or child:IsA("SpecialMesh") or child:IsA("SurfaceAppearance")) then
+				child:Destroy()
+			end
+		end
+		clone.Anchored = true; clone.CanCollide = false; clone.CanTouch = false; clone.CanQuery = false
+		clone.CFrame = CFrame.identity; clone.LocalTransparencyModifier = 0
+		local size = math.max(clone.Size.X, clone.Size.Y, clone.Size.Z)
+		portraitPart = clone
+		clone.Parent = portraitView
+		portraitCamera.CFrame = CFrame.lookAt(Vector3.new(size * 0.4, size * 0.22, -size * 2.35), Vector3.zero)
+		portraitView.Visible = true
+		targetIcon.Visible = false
+	end
+	profiles.setPortrait = setPortrait
 
-    local targetName=label(targetHud,"",15,UDim2.fromOffset(61,7),UDim2.fromOffset(163,23),palette.text,Enum.Font.GothamMedium)
-    local targetHP=label(targetHud,"",11,UDim2.fromOffset(61,31),UDim2.fromOffset(92,17),palette.text,Enum.Font.Code)
-    local targetMeta=label(targetHud,"",10,UDim2.fromOffset(151,31),UDim2.fromOffset(73,17),palette.muted,Enum.Font.Code)
-    targetMeta.TextXAlignment = Enum.TextXAlignment.Right
-    profiles.targetName = targetName
-    profiles.targetHP = targetHP
-    profiles.targetMeta = targetMeta
+	local targetName=label(targetHud,"",15,UDim2.fromOffset(61,7),UDim2.fromOffset(163,23),palette.text,Enum.Font.GothamMedium)
+	local targetHP=label(targetHud,"",11,UDim2.fromOffset(61,31),UDim2.fromOffset(92,17),palette.text,Enum.Font.Code)
+	local targetMeta=label(targetHud,"",10,UDim2.fromOffset(151,31),UDim2.fromOffset(73,17),palette.muted,Enum.Font.Code)
+	targetMeta.TextXAlignment = Enum.TextXAlignment.Right
+	profiles.targetName = targetName
+	profiles.targetHP = targetHP
+	profiles.targetMeta = targetMeta
 
-    local meter = make("Frame", targetHud, {
-        Position=UDim2.fromOffset(9,57),Size=UDim2.fromOffset(216,3),
-        BackgroundColor3=palette.surface,BorderSizePixel=0,ClipsDescendants=true,
-    })
-    round(meter,2)
-    local meterFill=make("Frame",meter,{Size=UDim2.fromScale(0,1),BackgroundColor3=palette.accent,BorderSizePixel=0})
-    round(meterFill,2);profiles.meterFill=meterFill
-    local meterTween
-    local previousFraction = -1
+	local meter = make("Frame", targetHud, {
+		Position=UDim2.fromOffset(9,57),Size=UDim2.fromOffset(216,3),
+		BackgroundColor3=palette.surface,BorderSizePixel=0,ClipsDescendants=true,
+	})
+	round(meter,2)
+	local meterFill=make("Frame",meter,{Size=UDim2.fromScale(0,1),BackgroundColor3=palette.accent,BorderSizePixel=0})
+	round(meterFill,2);profiles.meterFill=meterFill
+	local meterTween
+	local previousFraction = -1
 
-    local function setHealthMeter(fraction)
-        fraction = math.clamp(fraction, 0, 1)
-        if fraction == previousFraction then return end
-        previousFraction = fraction
-        profiles.healthFraction=fraction
-        if meterTween then meterTween:Cancel() end
-        meterFill.BackgroundColor3=profiles.hudPalette.error:Lerp(profiles.hudPalette.accent,math.min(1,fraction*2))
-        targetHP.TextColor3=fraction<.25 and profiles.hudPalette.error or profiles.hudPalette.text
-        if fraction == 0 or not targetHud.Visible then
-            meterFill.Size = UDim2.fromScale(fraction, 1)
-        else
-            meterTween = TweenService:Create(meterFill, TweenInfo.new(0.17, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-                {Size = UDim2.fromScale(fraction, 1)})
-            meterTween:Play()
-        end
-    end
-    profiles.setHealthMeter = setHealthMeter
-    profiles.meterTween = function() return meterTween end
+	local function setHealthMeter(fraction)
+		fraction = math.clamp(fraction, 0, 1)
+		if fraction == previousFraction then return end
+		previousFraction = fraction
+		profiles.healthFraction=fraction
+		if meterTween then meterTween:Cancel() end
+		meterFill.BackgroundColor3=profiles.hudPalette.error:Lerp(profiles.hudPalette.accent,math.min(1,fraction*2))
+		targetHP.TextColor3=fraction<.25 and profiles.hudPalette.error or profiles.hudPalette.text
+		if fraction == 0 or not targetHud.Visible then
+			meterFill.Size = UDim2.fromScale(fraction, 1)
+		else
+			meterTween = TweenService:Create(meterFill, TweenInfo.new(0.17, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+				{Size = UDim2.fromScale(fraction, 1)})
+			meterTween:Play()
+		end
+	end
+	profiles.setHealthMeter = setHealthMeter
+	profiles.meterTween = function() return meterTween end
 end)()
 
 local watermarkOn, hudOn = true, true
@@ -2660,6 +2684,7 @@ end)()
 end)()
 
 local function setMenu(value)
+    if not value and utility.closeHudEditor then utility.closeHudEditor() end
     if value and utility.resetLastHit then utility.resetLastHit() end
     if value and utility.stopWebWalk then utility.stopWebWalk() end
     if not value then profiles.binds.cancel();utility.hideRoster();if utility.hideAppearance then utility.hideAppearance() end end
@@ -2693,6 +2718,18 @@ end
 profiles.lifecycle.connect(close.Activated, function() setMenu(false) end)
 profiles.lifecycle.connect(launcher.Activated, function() if not utility.layoutEditing then setMenu(not menuOpen) end end)
 
+-- All custom coordinates refer to the centre of a scaled HUD.
+function utility.placeHud(obj,scale,size,key)
+    if size.X<=8 or size.Y<=8 then return end
+    local w,h=math.max(1,obj.Size.X.Offset),math.max(1,obj.Size.Y.Offset)
+    scale.Scale=math.min(scale.Scale*settings[key.."Scale"]/100,(size.X-8)/w,(size.Y-8)/h)
+    if settings[key.."Mode"]=="Custom" then
+        local x,y=math.min(.5,(w*scale.Scale/2+4)/size.X),math.min(.5,(h*scale.Scale/2+4)/size.Y)
+        obj.AnchorPoint=Vector2.new(.5,.5)
+        obj.Position=UDim2.fromScale(math.clamp(settings[key.."X"]/100,x,1-x),math.clamp(settings[key.."Y"]/100,y,1-y))
+    end
+end
+
 -- Active-only key bind HUD, kept separate from the settings window.
 ;(function()
     local registry = profiles.binds
@@ -2706,7 +2743,8 @@ profiles.lifecycle.connect(launcher.Activated, function() if not utility.layoutE
     heading.ZIndex = 5
     local body = make("Frame",hud,{BackgroundTransparency=1,Position=UDim2.fromOffset(10,33),
         Size=UDim2.new(1,-20,1,-37),ZIndex=5})
-    local function refresh()
+    profiles.layoutBindHud={obj=hud,scale=scale}
+    local function layout()
         local size = root.AbsoluteSize
         if size.X > 0 and size.Y > 0 then
             local desired = ({Tiny=.65,Small=.82,Normal=1,Large=1.2,XL=1.4})[settings.keyBindSize] or 1
@@ -2719,13 +2757,18 @@ profiles.lifecycle.connect(launcher.Activated, function() if not utility.layoutE
             local middle = pos:find("Middle",1,true) ~= nil
             local anchorY = bottom and 1 or middle and .5 or 0
             local offsetY = bottom and -12 or middle and 0 or 12
-            if pos == "Top right" and watermark.Visible then
+            if pos == "Top right" and watermark.Visible and settings.hudBadgeMode=="Auto" and settings.hudBindsMode=="Auto" then
                 offsetY=watermark.Position.Y.Offset+watermark.Size.Y.Offset*watermarkScale.Scale+8
                 scale.Scale = math.min(scale.Scale, math.max(0,size.Y-offsetY-12)/baseHeight)
             end
             hud.AnchorPoint = Vector2.new(right and 1 or 0,anchorY)
             hud.Position = UDim2.new(right and 1 or 0,right and -12 or 12,anchorY,offsetY)
+            utility.placeHud(hud,scale,size,"hudBinds")
         end
+    end
+    utility.refreshBindLayout=layout
+    local function refresh()
+        layout()
         for _,entry in ipairs(registry.order) do
             if entry.activeWhen then
                 local on = entry.activeWhen() == true
@@ -2979,6 +3022,18 @@ end)()
 
 ;(function()
     local previousViewport
+    local function layoutHud(size,wide)
+        local hudScale = math.max(0.55, math.min(1, size.X * .42 / (profiles.ribbonWidth or 223), size.Y * .13 / (profiles.ribbonHeight or 28)))
+        launcherScale.Scale, watermarkScale.Scale = hudScale, hudScale
+        watermark.AnchorPoint=Vector2.new(.5,0)
+        watermark.Position = UDim2.new(.5,0,0,9)
+        utility.placeHud(watermark,watermarkScale,size,"hudBadge")
+        profiles.targetScale.Scale = math.max(0.45, math.min(1, size.X * .42 / profiles.targetHud.Size.X.Offset, size.Y * (settings.hudStyle=="Classic" and .17 or .21) / profiles.targetHud.Size.Y.Offset))
+            * (settings.hudSize == "Small" and .72 or settings.hudSize == "Large" and 1 or .86)
+        profiles.targetHud.AnchorPoint=Vector2.new(.5,0)
+        profiles.targetHud.Position = UDim2.fromScale(0.5, wide and 0.57 or 0.60)
+        utility.placeHud(profiles.targetHud,profiles.targetScale,size,"hudTarget")
+    end
     local function updateResponsive()
         local size = root.AbsoluteSize
         if size.X <= 0 or size.Y <= 0 or size == previousViewport then return end
@@ -2990,12 +3045,7 @@ end)()
         profiles.motion.baseScale=math.max(.25,math.min(1,widthLimit/WINDOW_W,heightLimit/WINDOW_H))
         profiles.motion.clear(panelScale,"menuScale")
         panelScale.Scale=profiles.motion.baseScale*(menuOpen and 1 or .96)
-        local hudScale = math.max(0.55, math.min(1, size.X * .42 / (profiles.ribbonWidth or 223), size.Y * .13 / (profiles.ribbonHeight or 28)))
-        launcherScale.Scale, watermarkScale.Scale = hudScale, hudScale
-        watermark.Position = UDim2.new(.5,0,0,9)
-        profiles.targetScale.Scale = math.max(0.45, math.min(1, size.X * .42 / profiles.targetHud.Size.X.Offset, size.Y * (settings.hudStyle=="Classic" and .17 or .21) / profiles.targetHud.Size.Y.Offset))
-            * (settings.hudSize == "Small" and .72 or settings.hudSize == "Large" and 1 or .86)
-        profiles.targetHud.Position = UDim2.fromScale(0.5, wide and 0.57 or 0.60)
+        layoutHud(size,wide)
         if utility.applyMobileLayout then utility.applyMobileLayout() end
         if utility.clampPosition then
             utility.clampPosition(frame.Position.X.Scale * size.X, frame.Position.Y.Scale * size.Y)
@@ -3009,8 +3059,116 @@ end)()
             if not utility.layoutWarned then warn("[LUCID Layout]", err); utility.layoutWarned = true end
         end
     end
+    utility.refreshHudLayout=function()
+        local size=root.AbsoluteSize
+        if size.X<=8 or size.Y<=8 then return end
+        layoutHud(size,size.X>size.Y)
+        if utility.refreshBindLayout then utility.refreshBindLayout() end
+        if utility.paintHudEditor then utility.paintHudEditor() end
+    end
     utility.refreshLayout = function() previousViewport = nil; safeResponsive() end
     utility.safeResponsive = safeResponsive
+end)()
+
+-- === LOCAL HUD EDITOR ===
+;(function()
+	local layer=make("Frame",root,{Name="HudLayoutEditor",Size=UDim2.fromScale(1,1),
+		BackgroundColor3=palette.surface,BackgroundTransparency=.34,BorderSizePixel=0,ZIndex=81,Visible=false,Active=true})
+	local refs={
+		{key="hudTarget",title="Target HUD",obj=profiles.targetHud,scale=profiles.targetScale},
+		{key="hudBinds",title="Key Bind HUD",obj=profiles.layoutBindHud.obj,scale=profiles.layoutBindHud.scale},
+		{key="hudBadge",title="Watermark",obj=watermark,scale=watermarkScale}
+	}
+	local toolbar=make("Frame",layer,{AnchorPoint=Vector2.new(.5,1),Position=UDim2.new(.5,0,1,-8),
+		Size=UDim2.fromOffset(318,78),BackgroundColor3=palette.glass,BorderSizePixel=0,ZIndex=93})
+	round(toolbar,10)
+	local ts=make("UIScale",toolbar,{Scale=1})
+	local caption=label(toolbar,"",13,UDim2.fromOffset(10,4),UDim2.fromOffset(298,25),palette.text)
+	caption.TextXAlignment=Enum.TextXAlignment.Center;caption.ZIndex=94
+	local selected,drag=refs[1],nil
+	local function center(r,size)
+		local o=r.obj
+		local w,h=math.max(1,o.Size.X.Offset)*r.scale.Scale,math.max(1,o.Size.Y.Offset)*r.scale.Scale
+		local x=size.X*o.Position.X.Scale+o.Position.X.Offset+(.5-o.AnchorPoint.X)*w
+		local y=size.Y*o.Position.Y.Scale+o.Position.Y.Offset+(.5-o.AnchorPoint.Y)*h
+		return x,y,w,h
+	end
+	local function paint()
+		if not layer.Visible then return end
+		local size=root.AbsoluteSize
+		if size.X<=8 or size.Y<=8 then return end
+		ts.Scale=math.min(1,(size.X-12)/318)
+		for _,r in ipairs(refs) do
+			local x,y,w,h=center(r,size)
+			r.tile.Position=UDim2.fromOffset(x,y);r.tile.Size=UDim2.fromOffset(w,h)
+			r.edge.Color=profiles.hudPalette.accent
+			r.edge.Thickness=selected==r and 2 or 1
+			r.tile.ZIndex=selected==r and 86 or 85
+			r.tile.BackgroundColor3=profiles.hudPalette.glass
+			r.tile.TextColor3=profiles.hudPalette.text
+		end
+		caption.Text=selected.title.."   "..math.round(settings[selected.key.."Scale"]).."%"
+	end
+	utility.paintHudEditor=paint
+	local function refresh()
+		for _,r in ipairs(refs) do
+			local k=r.key
+			profiles.options[k.."Mode"].label.Text=settings[k.."Mode"]
+			for _,suffix in ipairs({"X","Y","Scale"}) do profiles.visualFields[k..suffix].refresh() end
+		end
+		utility.refreshHudLayout()
+	end
+	for _,r in ipairs(refs) do
+		local tile=plainButton(layer,r.title,UDim2.fromOffset(0,0),UDim2.fromOffset(120,40))
+		tile.AnchorPoint=Vector2.new(.5,.5);tile.ZIndex=85;tile.TextSize=12
+		tile.BackgroundTransparency=.12
+		round(tile,8)
+		r.tile=tile;r.edge=make("UIStroke",tile,{Thickness=1,Color=palette.accent})
+		profiles.lifecycle.connect(tile.InputBegan,function(i)
+			if not layer.Visible or drag then return end
+			if i.UserInputType~=Enum.UserInputType.Touch and i.UserInputType~=Enum.UserInputType.MouseButton1 then return end
+			selected=r
+			local x,y=center(r,root.AbsoluteSize)
+			drag={input=i,start=Vector2.new(i.Position.X,i.Position.Y),origin=Vector2.new(x,y)}
+			paint()
+		end)
+	end
+	local function button(text,x,w,fn)
+		local b=plainButton(toolbar,text,UDim2.fromOffset(x,35),UDim2.fromOffset(w,33))
+		b.ZIndex=94;profiles.lifecycle.connect(b.Activated,fn)
+	end
+	button("−",8,48,function() settings[selected.key.."Scale"]=math.max(50,settings[selected.key.."Scale"]-10);refresh() end)
+	button("+",62,48,function() settings[selected.key.."Scale"]=math.min(180,settings[selected.key.."Scale"]+10);refresh() end)
+	button("Сброс",116,85,function()
+		for _,r in ipairs(refs) do
+			settings[r.key.."Mode"]="Auto";settings[r.key.."Scale"]=100
+		end
+		refresh()
+	end)
+	button("Готово",207,103,function() drag=nil;layer.Visible=false end)
+	profiles.lifecycle.connect(UserInputService.InputChanged,function(i)
+		if not layer.Visible or not drag then return end
+		if drag.input.UserInputType==Enum.UserInputType.Touch then
+			if i~=drag.input then return end
+		elseif i.UserInputType~=Enum.UserInputType.MouseMovement then return end
+		local size=root.AbsoluteSize
+		if size.X<=8 or size.Y<=8 then return end
+		local point=drag.origin+Vector2.new(i.Position.X,i.Position.Y)-drag.start
+		local k=selected.key
+		settings[k.."Mode"]="Custom"
+		settings[k.."X"]=math.clamp(math.round(point.X/size.X*1000)/10,0,100)
+		settings[k.."Y"]=math.clamp(math.round(point.Y/size.Y*1000)/10,0,100)
+		refresh()
+	end)
+	profiles.lifecycle.connect(UserInputService.InputEnded,function(i)
+		if drag and (i==drag.input or (drag.input.UserInputType==Enum.UserInputType.MouseButton1 and i.UserInputType==Enum.UserInputType.MouseButton1)) then drag=nil end
+	end)
+	profiles.lifecycle.connect(root:GetPropertyChangedSignal("AbsoluteSize"),function() if layer.Visible then utility.refreshHudLayout() end end)
+	utility.closeHudEditor=function() drag=nil;layer.Visible=false end
+	utility.openHudEditor=function()
+		if layer.Visible then return end
+		layer.Visible=true;drag=nil;selected=refs[1];refresh()
+	end
 end)()
 
 -- === COMBAT CHECK PANEL ===
@@ -9647,610 +9805,610 @@ end)()
 
 -- === WORLD VISUALS ===
 ;(function()
-    local function initPlacementEffect()
-        local cfg = M.Config
-        local block = cfg.studsPerBlock
-        local folder = make("Folder", workspace, {Name = "LucidPlacementEffects"})
-        local worlds = {}
-        local effects = {}
-        local function key(cell) return string.format("%.0f:%.0f:%.0f", cell.X, cell.Y, cell.Z) end
-        local function visibleAndNear(center)
-            if not M.Physics.isWorldLoaded() or M.Camera.isViewDetached() or M.Entities.isLocalSpectating() then return false end
-            local eye = M.Movement.getEyePosition_5()
-            local delta = center / block - eye
-            local distance = delta.Magnitude
-            if distance > math.max(1, cfg.building.reach) + 1 or distance <= 0.001 then return false end
-            local hit = M.Physics.getBlockHitDistance(eye, delta.Unit, distance)
-            return hit == nil or hit >= distance - 0.90
-        end
-        local function flash(cell)
-            local center = (cell + Vector3.new(0.5, 0.5, 0.5)) * block + cfg.building.gridOffset
-            if not visibleAndNear(center) then return end
-            if #effects >= 24 then table.remove(effects, 1).anchor:Destroy() end
-            local anchor = make("Part", folder, {Name = "PlacedCell", Anchored = true, CanCollide = false,
-                CanTouch = false, CanQuery = false, CastShadow = false, Transparency = 1, Size = Vector3.new(0.1, 0.1, 0.1),
-                CFrame = CFrame.new(center)})
-            local box = make("BoxHandleAdornment", anchor, {Adornee = anchor, Color3 = palette.accent,
-                Size = Vector3.new(block, block, block) * 1.045, Transparency = 0.48, AlwaysOnTop = true, ZIndex = 1})
-            effects[#effects + 1] = {anchor = anchor, box = box, started = time(), center = center,
-                duration = settings.placeDuration == "Fast" and .3 or settings.placeDuration == "Slow" and .8 or .5}
-        end
-        local function readModel(model)
-            if not model:IsA("Model") then return end
-            local cell = model:GetAttribute("cell")
-            if typeof(cell) ~= "Vector3" then return end
-            return cell, model.Name, model:GetAttribute("blockState")
-        end
-        local function remember(w, model)
-            if profiles.performance.paused("placeEffect") or not settings.placeEffect then return end
-            local cell, name, state = readModel(model)
-            if not cell then return end
-            local k = key(cell)
-            w.pending[k] = {cell = cell, name = name, state = state, expires = time() + 2}
-        end
-        local function confirm(w, model)
-            if profiles.performance.paused("placeEffect") or not settings.placeEffect then return end
-            local cell, name, state = readModel(model)
-            if not cell then return end
-            local k = key(cell)
-            local p = w.pending[k]
-            if not p or time() > p.expires or name ~= p.name or state ~= p.state then return end
-            w.pending[k] = nil
-            if settings.placeEffect then flash(cell) end
-        end
-        local function attach(w, child, includeExisting)
-            local predicted = child.Name == "PredictedBlocks"
-            local confirmed = child.Name == cfg.building.blocksFolderName
-            if not (predicted or confirmed) or w.folders[child] then return end
-            local cb = predicted and remember or confirm
-            w.folders[child] = profiles.lifecycle.connect(child.ChildAdded, function(model)
-                if profiles.performance.paused("placeEffect") or not settings.placeEffect then return end
-                local ok, err = pcall(cb, w, model)
-                if not ok then warn("[LUCID Placement Effect]", err) end
-            end)
-            if predicted and includeExisting then
-                for _, model in ipairs(child:GetChildren()) do remember(w, model) end
-            end
-        end
-        local function detachWorld(world)
-            local w = worlds[world]
-            if not w then return end
-            for _, conn in pairs(w.folders) do conn:Disconnect() end
-            for _, conn in ipairs(w.connections) do conn:Disconnect() end
-            worlds[world] = nil
-        end
-        local function attachWorld(world)
-            if worlds[world] or not table.find(cfg.world.collisionFolderNameList, world.Name) or world:IsA("Camera") then return end
-            local w = {folders = {}, connections = {}, pending = {}}
-            worlds[world] = w
-            w.connections[1] = profiles.lifecycle.connect(world.ChildAdded, function(child) attach(w, child, true) end)
-            w.connections[2] = profiles.lifecycle.connect(world.ChildRemoved, function(child)
-                local c = w.folders[child]
-                if c then c:Disconnect(); w.folders[child] = nil end
-            end)
-            for _, child in ipairs(world:GetChildren()) do attach(w, child, false) end
-        end
-        for _, world in ipairs(workspace:GetChildren()) do attachWorld(world) end
-        local added = profiles.lifecycle.connect(workspace.ChildAdded, attachWorld)
-        local removed = profiles.lifecycle.connect(workspace.ChildRemoved, detachWorld)
-        local paused = false
-        local conn = profiles.performance.visual("placeEffect",function()
-            if profiles.performance.paused("placeEffect") or not settings.placeEffect then
-                if not paused then
-                    for _, w in pairs(worlds) do table.clear(w.pending) end
-                    for _, effect in ipairs(effects) do effect.anchor:Destroy() end
-                    table.clear(effects)
-                    paused = true
-                end
-                return
-            end
-            paused = false
-            local now = time()
-            for _, w in pairs(worlds) do
-                for k, p in pairs(w.pending) do
-                    if not settings.placeEffect or p.expires < now then w.pending[k] = nil end
-                end
-            end
-            for i = #effects, 1, -1 do
-                local effect = effects[i]
-                local alpha = (now - effect.started) / effect.duration
-                if alpha >= 1 or not settings.placeEffect or not visibleAndNear(effect.center) then
-                    effect.anchor:Destroy(); table.remove(effects, i)
-                else
-                    local size = block * 1.045 * math.max(0.02, 1 - alpha)
-                    effect.box.Size = Vector3.new(size, size, size)
-                    effect.box.Transparency = 0.48 + 0.52 * alpha
-                end
-            end
-        end)
-        profiles.lifecycle.onUnload(function()
-            conn:Disconnect(); added:Disconnect(); removed:Disconnect()
-            for world in pairs(worlds) do detachWorld(world) end
-            folder:Destroy()
-        end)
-    end
-    local ok, err = pcall(initPlacementEffect)
-    if not ok then warn("[LUCID Placement Effect startup]", err) end
+	local function initPlacementEffect()
+		local cfg = M.Config
+		local block = cfg.studsPerBlock
+		local folder = make("Folder", workspace, {Name = "LucidPlacementEffects"})
+		local worlds = {}
+		local effects = {}
+		local function key(cell) return string.format("%.0f:%.0f:%.0f", cell.X, cell.Y, cell.Z) end
+		local function visibleAndNear(center)
+			if not M.Physics.isWorldLoaded() or M.Camera.isViewDetached() or M.Entities.isLocalSpectating() then return false end
+			local eye = M.Movement.getEyePosition_5()
+			local delta = center / block - eye
+			local distance = delta.Magnitude
+			if distance > math.max(1, cfg.building.reach) + 1 or distance <= 0.001 then return false end
+			local hit = M.Physics.getBlockHitDistance(eye, delta.Unit, distance)
+			return hit == nil or hit >= distance - 0.90
+		end
+		local function flash(cell)
+			local center = (cell + Vector3.new(0.5, 0.5, 0.5)) * block + cfg.building.gridOffset
+			if not visibleAndNear(center) then return end
+			if #effects >= 24 then table.remove(effects, 1).anchor:Destroy() end
+			local anchor = make("Part", folder, {Name = "PlacedCell", Anchored = true, CanCollide = false,
+				CanTouch = false, CanQuery = false, CastShadow = false, Transparency = 1, Size = Vector3.new(0.1, 0.1, 0.1),
+				CFrame = CFrame.new(center)})
+			local box = make("BoxHandleAdornment", anchor, {Adornee = anchor, Color3 = palette.accent,
+				Size = Vector3.new(block, block, block) * 1.045, Transparency = 0.48, AlwaysOnTop = true, ZIndex = 1})
+			effects[#effects + 1] = {anchor = anchor, box = box, started = time(), center = center,
+				duration = settings.placeDuration == "Fast" and .3 or settings.placeDuration == "Slow" and .8 or .5}
+		end
+		local function readModel(model)
+			if not model:IsA("Model") then return end
+			local cell = model:GetAttribute("cell")
+			if typeof(cell) ~= "Vector3" then return end
+			return cell, model.Name, model:GetAttribute("blockState")
+		end
+		local function remember(w, model)
+			if profiles.performance.paused("placeEffect") or not settings.placeEffect then return end
+			local cell, name, state = readModel(model)
+			if not cell then return end
+			local k = key(cell)
+			w.pending[k] = {cell = cell, name = name, state = state, expires = time() + 2}
+		end
+		local function confirm(w, model)
+			if profiles.performance.paused("placeEffect") or not settings.placeEffect then return end
+			local cell, name, state = readModel(model)
+			if not cell then return end
+			local k = key(cell)
+			local p = w.pending[k]
+			if not p or time() > p.expires or name ~= p.name or state ~= p.state then return end
+			w.pending[k] = nil
+			if settings.placeEffect then flash(cell) end
+		end
+		local function attach(w, child, includeExisting)
+			local predicted = child.Name == "PredictedBlocks"
+			local confirmed = child.Name == cfg.building.blocksFolderName
+			if not (predicted or confirmed) or w.folders[child] then return end
+			local cb = predicted and remember or confirm
+			w.folders[child] = profiles.lifecycle.connect(child.ChildAdded, function(model)
+				if profiles.performance.paused("placeEffect") or not settings.placeEffect then return end
+				local ok, err = pcall(cb, w, model)
+				if not ok then warn("[LUCID Placement Effect]", err) end
+			end)
+			if predicted and includeExisting then
+				for _, model in ipairs(child:GetChildren()) do remember(w, model) end
+			end
+		end
+		local function detachWorld(world)
+			local w = worlds[world]
+			if not w then return end
+			for _, conn in pairs(w.folders) do conn:Disconnect() end
+			for _, conn in ipairs(w.connections) do conn:Disconnect() end
+			worlds[world] = nil
+		end
+		local function attachWorld(world)
+			if worlds[world] or not table.find(cfg.world.collisionFolderNameList, world.Name) or world:IsA("Camera") then return end
+			local w = {folders = {}, connections = {}, pending = {}}
+			worlds[world] = w
+			w.connections[1] = profiles.lifecycle.connect(world.ChildAdded, function(child) attach(w, child, true) end)
+			w.connections[2] = profiles.lifecycle.connect(world.ChildRemoved, function(child)
+				local c = w.folders[child]
+				if c then c:Disconnect(); w.folders[child] = nil end
+			end)
+			for _, child in ipairs(world:GetChildren()) do attach(w, child, false) end
+		end
+		for _, world in ipairs(workspace:GetChildren()) do attachWorld(world) end
+		local added = profiles.lifecycle.connect(workspace.ChildAdded, attachWorld)
+		local removed = profiles.lifecycle.connect(workspace.ChildRemoved, detachWorld)
+		local paused = false
+		local conn = profiles.performance.visual("placeEffect",function()
+			if profiles.performance.paused("placeEffect") or not settings.placeEffect then
+				if not paused then
+					for _, w in pairs(worlds) do table.clear(w.pending) end
+					for _, effect in ipairs(effects) do effect.anchor:Destroy() end
+					table.clear(effects)
+					paused = true
+				end
+				return
+			end
+			paused = false
+			local now = time()
+			for _, w in pairs(worlds) do
+				for k, p in pairs(w.pending) do
+					if not settings.placeEffect or p.expires < now then w.pending[k] = nil end
+				end
+			end
+			for i = #effects, 1, -1 do
+				local effect = effects[i]
+				local alpha = (now - effect.started) / effect.duration
+				if alpha >= 1 or not settings.placeEffect or not visibleAndNear(effect.center) then
+					effect.anchor:Destroy(); table.remove(effects, i)
+				else
+					local size = block * 1.045 * math.max(0.02, 1 - alpha)
+					effect.box.Size = Vector3.new(size, size, size)
+					effect.box.Transparency = 0.48 + 0.52 * alpha
+				end
+			end
+		end)
+		profiles.lifecycle.onUnload(function()
+			conn:Disconnect(); added:Disconnect(); removed:Disconnect()
+			for world in pairs(worlds) do detachWorld(world) end
+			folder:Destroy()
+		end)
+	end
+	local ok, err = pcall(initPlacementEffect)
+	if not ok then warn("[LUCID Placement Effect startup]", err) end
 end)()
 
 ;(function()
-    local function initWorldVisuals()
-        local visualsFolder = make("Folder", workspace, {Name = "LucidLocalWorldVisuals"})
-        local particlePool = {}
-        local random = Random.new()
-        local MAX_PARTICLES = 64
-        local function emitBurst(position)
-            local count = settings.jumpDensity == "Light" and 6 or settings.jumpDensity == "Dense" and 18 or 10
-            local block = M.Config.studsPerBlock
-            for i = 1, count do
-                local record
-                for _, p in ipairs(particlePool) do if not p.active then record = p; break end end
-                if not record then
-                    if #particlePool >= MAX_PARTICLES then break end
-                    local part = make("Part", nil, {
-                        Name = "LucidParticle", Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false,
-                        CastShadow = false, Material = Enum.Material.Neon,
-                    })
-                    record = {part = part, active = false}
-                    particlePool[#particlePool + 1] = record
-                end
-                local angle = random:NextNumber(0, math.pi * 2)
-                local outward = random:NextNumber(0.65, 1.65)
-                local y = random:NextNumber(0.5, 0.95)
-                local tiny = block * random:NextNumber(0.035, 0.085)
-                record.age = 0; record.duration = random:NextNumber(0.30, 0.55); record.size = tiny
-                record.position = position * block + Vector3.new(math.cos(angle) * 0.12, 0, math.sin(angle) * 0.12) * block
-                record.velocity = Vector3.new(math.cos(angle) * outward, y, math.sin(angle) * outward) * block
-                record.spin = random:NextNumber(-8, 8)
-                record.active = true
-                record.part.Size = Vector3.new(tiny, tiny, tiny)
-                record.part.CFrame = CFrame.new(record.position) * CFrame.Angles(angle, angle * 0.5, angle)
-                record.part.Color = i % 4 == 0 and palette.text or palette.accent
-                record.part.Transparency = 0.05
-                record.part.Parent = visualsFolder
-            end
-        end
-        local function updateParticles(dt)
-            local step = math.min(dt, 0.10)
-            for _, p in ipairs(particlePool) do
-                if p.active then
-                    p.age = p.age + dt
-                    if p.age >= p.duration then
-                        p.active = false; p.part.Parent = nil
-                    else
-                        local f = p.age / p.duration
-                        local size = p.size * (1 - 0.60 * f)
-                        p.velocity = p.velocity + Vector3.new(0, -M.Config.studsPerBlock * 4 * step, 0)
-                        p.position = p.position + p.velocity * step
-                        p.part.Size = Vector3.new(size, size, size)
-                        p.part.CFrame = CFrame.new(p.position) * CFrame.Angles(p.age * p.spin, p.age * 4, p.age * p.spin * 0.4)
-                        p.part.Transparency = 0.08 + f * f * 0.9
-                    end
-                end
-            end
-        end
-        local previousGround
-        local warned, paused = false, false
-        local conn = profiles.performance.visual("jumpParticles",function(dt)
-            if profiles.performance.paused("jumpParticles") or not settings.jumpParticles then
-                if not paused then
-                    for _, p in ipairs(particlePool) do
-                        if p.active then p.active = false; p.part.Parent = nil end
-                    end
-                    paused = true
-                end
-                previousGround = nil
-                return
-            end
-            paused = false
-            local ok, err = pcall(function()
-                updateParticles(dt)
-                if not settings.jumpParticles or menuOpen or not M.Physics.isWorldLoaded()
-                    or M.Camera.isViewDetached() or M.Entities.isLocalSpectating() or M.Entities.isLocalVanished() then
-                    previousGround = nil
-                    return
-                end
-                local onGround = M.Movement.isOnGround()
-                if previousGround == true and not onGround and M.Movement.getVelocity().Y > 0.02 and not M.Movement.isGliding() then
-                    emitBurst(M.Movement.getPosition() + Vector3.new(0, 0.12, 0))
-                end
-                previousGround = onGround
-            end)
-            if not ok then
-                previousGround = nil
-                if not warned then warn("[LUCID Jump Particles]", err); warned = true end
-            else warned = false end
-        end)
-        profiles.lifecycle.onUnload(function()
-            conn:Disconnect()
-            for _, p in ipairs(particlePool) do p.part:Destroy() end
-            visualsFolder:Destroy()
-        end)
-    end
-    local ok, err = pcall(initWorldVisuals)
-    if not ok then warn("[LUCID Jump Particles startup]", err) end
+	local function initWorldVisuals()
+		local visualsFolder = make("Folder", workspace, {Name = "LucidLocalWorldVisuals"})
+		local particlePool = {}
+		local random = Random.new()
+		local MAX_PARTICLES = 64
+		local function emitBurst(position)
+			local count = settings.jumpDensity == "Light" and 6 or settings.jumpDensity == "Dense" and 18 or 10
+			local block = M.Config.studsPerBlock
+			for i = 1, count do
+				local record
+				for _, p in ipairs(particlePool) do if not p.active then record = p; break end end
+				if not record then
+					if #particlePool >= MAX_PARTICLES then break end
+					local part = make("Part", nil, {
+						Name = "LucidParticle", Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false,
+						CastShadow = false, Material = Enum.Material.Neon,
+					})
+					record = {part = part, active = false}
+					particlePool[#particlePool + 1] = record
+				end
+				local angle = random:NextNumber(0, math.pi * 2)
+				local outward = random:NextNumber(0.65, 1.65)
+				local y = random:NextNumber(0.5, 0.95)
+				local tiny = block * random:NextNumber(0.035, 0.085)
+				record.age = 0; record.duration = random:NextNumber(0.30, 0.55); record.size = tiny
+				record.position = position * block + Vector3.new(math.cos(angle) * 0.12, 0, math.sin(angle) * 0.12) * block
+				record.velocity = Vector3.new(math.cos(angle) * outward, y, math.sin(angle) * outward) * block
+				record.spin = random:NextNumber(-8, 8)
+				record.active = true
+				record.part.Size = Vector3.new(tiny, tiny, tiny)
+				record.part.CFrame = CFrame.new(record.position) * CFrame.Angles(angle, angle * 0.5, angle)
+				record.part.Color = i % 4 == 0 and palette.text or palette.accent
+				record.part.Transparency = 0.05
+				record.part.Parent = visualsFolder
+			end
+		end
+		local function updateParticles(dt)
+			local step = math.min(dt, 0.10)
+			for _, p in ipairs(particlePool) do
+				if p.active then
+					p.age = p.age + dt
+					if p.age >= p.duration then
+						p.active = false; p.part.Parent = nil
+					else
+						local f = p.age / p.duration
+						local size = p.size * (1 - 0.60 * f)
+						p.velocity = p.velocity + Vector3.new(0, -M.Config.studsPerBlock * 4 * step, 0)
+						p.position = p.position + p.velocity * step
+						p.part.Size = Vector3.new(size, size, size)
+						p.part.CFrame = CFrame.new(p.position) * CFrame.Angles(p.age * p.spin, p.age * 4, p.age * p.spin * 0.4)
+						p.part.Transparency = 0.08 + f * f * 0.9
+					end
+				end
+			end
+		end
+		local previousGround
+		local warned, paused = false, false
+		local conn = profiles.performance.visual("jumpParticles",function(dt)
+			if profiles.performance.paused("jumpParticles") or not settings.jumpParticles then
+				if not paused then
+					for _, p in ipairs(particlePool) do
+						if p.active then p.active = false; p.part.Parent = nil end
+					end
+					paused = true
+				end
+				previousGround = nil
+				return
+			end
+			paused = false
+			local ok, err = pcall(function()
+				updateParticles(dt)
+				if not settings.jumpParticles or menuOpen or not M.Physics.isWorldLoaded()
+					or M.Camera.isViewDetached() or M.Entities.isLocalSpectating() or M.Entities.isLocalVanished() then
+					previousGround = nil
+					return
+				end
+				local onGround = M.Movement.isOnGround()
+				if previousGround == true and not onGround and M.Movement.getVelocity().Y > 0.02 and not M.Movement.isGliding() then
+					emitBurst(M.Movement.getPosition() + Vector3.new(0, 0.12, 0))
+				end
+				previousGround = onGround
+			end)
+			if not ok then
+				previousGround = nil
+				if not warned then warn("[LUCID Jump Particles]", err); warned = true end
+			else warned = false end
+		end)
+		profiles.lifecycle.onUnload(function()
+			conn:Disconnect()
+			for _, p in ipairs(particlePool) do p.part:Destroy() end
+			visualsFolder:Destroy()
+		end)
+	end
+	local ok, err = pcall(initWorldVisuals)
+	if not ok then warn("[LUCID Jump Particles startup]", err) end
 end)()
 
 ;(function()
-    local function initWaterStyle()
-        local styles = {
-            Crystal = Color3.fromRGB(115,224,255),
-            Ocean = Color3.fromRGB(46,111,225),
-            Amethyst = Color3.fromRGB(185,126,255),
-            Mint = Color3.fromRGB(105,241,192),
-        }
-        local records = {}
-        local lastMode, nextUpdate = nil, 0
-        local function restore(object, record)
-            pcall(function()
-                if object[record.key] == record.applied then object[record.key] = record.original end
-            end)
-        end
-        local function clear()
-            for object, record in pairs(records) do restore(object, record); records[object] = nil end
-        end
-        local function tint(object, key, color, strength, seen)
-            local current = object[key]
-            local old = records[object]
-            if not old or current ~= old.applied then
-                old = {original = current, key = key}; records[object] = old
-            end
-            local applied = old.original:Lerp(color, strength)
-            if current ~= applied then object[key] = applied end
-            old.applied = applied; seen[object] = true
-        end
-        local function update()
-            local mode = profiles.performance.paused("waterStyle") and "Off" or settings.waterStyle
-            if mode ~= lastMode then clear(); lastMode = mode; nextUpdate = 0 end
-            local color = styles[mode]
-            if not color then return end
-            if not M.Physics.isWorldLoaded() or M.Camera.isViewDetached() then clear(); return end
-            if not M.Blocks or not M.Blocks.getOverlappingParts then return end
-            local now = time()
-            if now < nextUpdate then return end
-            nextUpdate = now + .38
-            local camera = workspace.CurrentCamera
-            if not camera then clear(); return end
-            local block = M.Config.studsPerBlock
-            local origin = camera.CFrame.Position
-            local radius = Vector3.new(12, 7, 12) * block
-            local candidates, unique = {}, {}
-            for _, entry in ipairs(M.Blocks.getOverlappingParts(origin - radius, origin + radius)) do
-                local part, info = entry.part, entry.info
-                if info and info.fluid == "water" and part and part:IsA("BasePart") and part.Parent and not unique[part] then
-                    unique[part] = true
-                    candidates[#candidates + 1] = {part = part, distance = (part.Position - origin).Magnitude}
-                end
-            end
-            table.sort(candidates, function(a, b) return a.distance < b.distance end)
-            local seen = {}
-            for i = 1, math.min(#candidates, 96) do
-                local part = candidates[i].part
-                tint(part, "Color", color, .78, seen)
-                for _, obj in ipairs(part:GetChildren()) do
-                    if obj:IsA("Texture") or obj:IsA("Decal") then tint(obj, "Color3", color, .8, seen) end
-                end
-            end
-            for object, record in pairs(records) do
-                if not seen[object] then restore(object, record); records[object] = nil end
-            end
-        end
-        local warned = false
-        local conn = profiles.performance.visual("waterStyle",function()
-            local ok, err = pcall(update)
-            if not ok then
-                clear()
-                if not warned then warn("[LUCID Water Style]", err); warned = true end
-            else warned = false end
-        end)
-        profiles.lifecycle.onUnload(function() conn:Disconnect(); clear() end)
-    end
-    local ok, err = pcall(initWaterStyle)
-    if not ok then warn("[LUCID Water Style startup]", err) end
+	local function initWaterStyle()
+		local styles = {
+			Crystal = Color3.fromRGB(115,224,255),
+			Ocean = Color3.fromRGB(46,111,225),
+			Amethyst = Color3.fromRGB(185,126,255),
+			Mint = Color3.fromRGB(105,241,192),
+		}
+		local records = {}
+		local lastMode, nextUpdate = nil, 0
+		local function restore(object, record)
+			pcall(function()
+				if object[record.key] == record.applied then object[record.key] = record.original end
+			end)
+		end
+		local function clear()
+			for object, record in pairs(records) do restore(object, record); records[object] = nil end
+		end
+		local function tint(object, key, color, strength, seen)
+			local current = object[key]
+			local old = records[object]
+			if not old or current ~= old.applied then
+				old = {original = current, key = key}; records[object] = old
+			end
+			local applied = old.original:Lerp(color, strength)
+			if current ~= applied then object[key] = applied end
+			old.applied = applied; seen[object] = true
+		end
+		local function update()
+			local mode = profiles.performance.paused("waterStyle") and "Off" or settings.waterStyle
+			if mode ~= lastMode then clear(); lastMode = mode; nextUpdate = 0 end
+			local color = styles[mode]
+			if not color then return end
+			if not M.Physics.isWorldLoaded() or M.Camera.isViewDetached() then clear(); return end
+			if not M.Blocks or not M.Blocks.getOverlappingParts then return end
+			local now = time()
+			if now < nextUpdate then return end
+			nextUpdate = now + .38
+			local camera = workspace.CurrentCamera
+			if not camera then clear(); return end
+			local block = M.Config.studsPerBlock
+			local origin = camera.CFrame.Position
+			local radius = Vector3.new(12, 7, 12) * block
+			local candidates, unique = {}, {}
+			for _, entry in ipairs(M.Blocks.getOverlappingParts(origin - radius, origin + radius)) do
+				local part, info = entry.part, entry.info
+				if info and info.fluid == "water" and part and part:IsA("BasePart") and part.Parent and not unique[part] then
+					unique[part] = true
+					candidates[#candidates + 1] = {part = part, distance = (part.Position - origin).Magnitude}
+				end
+			end
+			table.sort(candidates, function(a, b) return a.distance < b.distance end)
+			local seen = {}
+			for i = 1, math.min(#candidates, 96) do
+				local part = candidates[i].part
+				tint(part, "Color", color, .78, seen)
+				for _, obj in ipairs(part:GetChildren()) do
+					if obj:IsA("Texture") or obj:IsA("Decal") then tint(obj, "Color3", color, .8, seen) end
+				end
+			end
+			for object, record in pairs(records) do
+				if not seen[object] then restore(object, record); records[object] = nil end
+			end
+		end
+		local warned = false
+		local conn = profiles.performance.visual("waterStyle",function()
+			local ok, err = pcall(update)
+			if not ok then
+				clear()
+				if not warned then warn("[LUCID Water Style]", err); warned = true end
+			else warned = false end
+		end)
+		profiles.lifecycle.onUnload(function() conn:Disconnect(); clear() end)
+	end
+	local ok, err = pcall(initWaterStyle)
+	if not ok then warn("[LUCID Water Style startup]", err) end
 end)()
 
 ;(function()
-    local function initAmbientGlow()
-        local colors = {Warm = Color3.fromRGB(255,191,120), Ice = Color3.fromRGB(127,212,255)}
-        local anchor = make("Part", nil, {
-            Name = "LucidAmbientGlow", Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false,
-            CastShadow = false, Transparency = 1, Size = Vector3.new(.1, .1, .1),
-        })
-        local light = make("PointLight", anchor, {Name = "Glow", Enabled = false, Shadows = false, Range = 12, Brightness = .7})
-        local function clear()
-            light.Enabled = false; anchor.Parent = nil
-        end
-        local function update()
-            local mode = profiles.performance.paused("ambientGlow") and "Off" or settings.ambientGlow
-            if mode == "Off" or not M.Physics.isWorldLoaded() or M.Camera.isViewDetached()
-                or M.Entities.isLocalSpectating() or M.Entities.isLocalVanished() then clear(); return end
-            local block = M.Config.studsPerBlock
-            local bright = settings.glowIntensity == "Bright"
-            local eye = M.Movement.getEyePosition_5()
-            anchor.Position = (eye - Vector3.new(0, .35, 0)) * block
-            light.Color = colors[mode] or palette.accent
-            light.Brightness = bright and 1.65 or .75
-            light.Range = math.clamp((bright and 6 or 4) * block, 4, 36)
-            if not anchor.Parent then anchor.Parent = workspace end
-            light.Enabled = true
-        end
-        local warned = false
-        local conn = profiles.performance.visual("ambientGlow",function()
-            local ok, err = pcall(update)
-            if not ok then
-                clear()
-                if not warned then warn("[LUCID Ambient Glow]", err); warned = true end
-            else warned = false end
-        end)
-        profiles.lifecycle.onUnload(function() conn:Disconnect(); anchor:Destroy() end)
-    end
-    local ok, err = pcall(initAmbientGlow)
-    if not ok then warn("[LUCID Ambient Glow startup]", err) end
+	local function initAmbientGlow()
+		local colors = {Warm = Color3.fromRGB(255,191,120), Ice = Color3.fromRGB(127,212,255)}
+		local anchor = make("Part", nil, {
+			Name = "LucidAmbientGlow", Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false,
+			CastShadow = false, Transparency = 1, Size = Vector3.new(.1, .1, .1),
+		})
+		local light = make("PointLight", anchor, {Name = "Glow", Enabled = false, Shadows = false, Range = 12, Brightness = .7})
+		local function clear()
+			light.Enabled = false; anchor.Parent = nil
+		end
+		local function update()
+			local mode = profiles.performance.paused("ambientGlow") and "Off" or settings.ambientGlow
+			if mode == "Off" or not M.Physics.isWorldLoaded() or M.Camera.isViewDetached()
+				or M.Entities.isLocalSpectating() or M.Entities.isLocalVanished() then clear(); return end
+			local block = M.Config.studsPerBlock
+			local bright = settings.glowIntensity == "Bright"
+			local eye = M.Movement.getEyePosition_5()
+			anchor.Position = (eye - Vector3.new(0, .35, 0)) * block
+			light.Color = colors[mode] or palette.accent
+			light.Brightness = bright and 1.65 or .75
+			light.Range = math.clamp((bright and 6 or 4) * block, 4, 36)
+			if not anchor.Parent then anchor.Parent = workspace end
+			light.Enabled = true
+		end
+		local warned = false
+		local conn = profiles.performance.visual("ambientGlow",function()
+			local ok, err = pcall(update)
+			if not ok then
+				clear()
+				if not warned then warn("[LUCID Ambient Glow]", err); warned = true end
+			else warned = false end
+		end)
+		profiles.lifecycle.onUnload(function() conn:Disconnect(); anchor:Destroy() end)
+	end
+	local ok, err = pcall(initAmbientGlow)
+	if not ok then warn("[LUCID Ambient Glow startup]", err) end
 end)()
 
 ;(function()
-    local function initBlockOutline()
-        local pool = {}
-        local folder = make("Folder", workspace, {Name = "LucidBlockOutline"})
-        local function hide()
-            for _, r in ipairs(pool) do r.edge.Visible = false; r.fill.Visible = false; r.anchor.Parent = nil end
-        end
-        local function getRecord(i)
-            if pool[i] then return pool[i] end
-            local anchor = make("Part", nil, {Name = "OutlineAnchor", Anchored = true, CanCollide = false,
-                CanTouch = false, CanQuery = false, CastShadow = false, Transparency = 1, Size = Vector3.new(.1, .1, .1)})
-            local edge = make("SelectionBox", anchor, {Adornee = anchor, LineThickness = .04,
-                Color3 = palette.accent, SurfaceTransparency = 1, Visible = false})
-            local fill = make("BoxHandleAdornment", anchor, {Adornee = anchor, Size = anchor.Size,
-                Color3 = palette.accent, Transparency = .85, AlwaysOnTop = false, Visible = false, ZIndex = 0})
-            local r = {anchor = anchor, edge = edge, fill = fill}; pool[i] = r; return r
-        end
-        local function boxesFor(hit)
-            local blocks = M.BlockPlacement
-            local part = hit.part
-            if not part or not part.Parent then return {} end
-            if blocks.isPlacedPart(part) then
-                local instance = blocks.getBlockInstance(part)
-                local boxes = blocks.getOutlineBoxList(instance)
-                if boxes and #boxes > 0 then
-                    local result = {}
-                    for i = 1, math.min(#boxes, 8) do
-                        local b = boxes[i]
-                        result[#result + 1] = {cf = CFrame.new((b.boxMin + b.boxMax) / 2), size = b.boxMax - b.boxMin}
-                    end
-                    return result
-                end
-                local cf, size = blocks.getOutlineBox(instance)
-                return cf and size and {{cf = cf, size = size}} or {}
-            end
-            local cell = blocks.getClickedCell(hit)
-            if not cell then return {} end
-            local size = M.Config.studsPerBlock
-            local center = blocks.getCellCenter(cell)
-            local half = Vector3.new(size, size, size) * .5
-            local lo, hi = blocks.getPartBounds(part)
-            if not lo or not hi then return {} end
-            local min, max = (center - half):Max(lo), (center + half):Min(hi)
-            local span = max - min
-            if math.min(span.X, span.Y, span.Z) < .005 then return {} end
-            return {{cf = CFrame.new((min + max) / 2), size = span}}
-        end
-        local function update()
-            if profiles.performance.paused("blockOutline") or not settings.blockOutline or menuOpen or not M.Build or not M.BlockPlacement
-                or not M.Physics.isWorldLoaded() or M.Camera.isViewDetached() or M.Inventory.isOpen()
-                or M.Entities.isLocalSpectating() or M.Entities.isLocalVanished() then hide(); return end
-            local hit = M.Build.getTargetedBlock()
-            if not hit then hide(); return end
-            local boxes = boxesFor(hit)
-            local now = time()
-            local color = utility.visualColor(settings.outlineColor, now)
-            local mode = settings.outlineStyle
-            local pulse = .5 + .5 * math.sin(now * 4)
-            local width = ({Thin = .022, Normal = .042, Thick = .065})[settings.outlineWidth] or .042
-            local edgeColor = mode == "Gradient" and color:Lerp(Color3.fromRGB(255,255,255), pulse * .6) or color
-            for i, b in ipairs(boxes) do
-                local r = getRecord(i)
-                local padding = math.max(.018, width * .7)
-                r.anchor.Size = b.size + Vector3.new(padding, padding, padding)
-                r.anchor.CFrame = b.cf
-                r.edge.Color3 = edgeColor; r.edge.LineThickness = width; r.edge.Visible = true
-                r.fill.Size = r.anchor.Size + Vector3.new(.006, .006, .006)
-                r.fill.Color3 = mode == "Gradient" and color:Lerp(edgeColor, .45) or color
-                r.fill.Transparency = mode == "Pulse" and (.91 - .20 * pulse) or mode == "Gradient" and (.84 - .12 * pulse) or .79
-                r.fill.Visible = mode ~= "Line"
-                if not r.anchor.Parent then r.anchor.Parent = folder end
-            end
-            for i = #boxes + 1, #pool do
-                local r = pool[i]; r.anchor.Parent = nil; r.edge.Visible = false; r.fill.Visible = false
-            end
-        end
-        local warned = false
-        local conn = profiles.performance.visual("blockOutline",function()
-            local ok, err = pcall(update)
-            if not ok then
-                hide()
-                if not warned then warn("[LUCID Block Outline]", err); warned = true end
-            else warned = false end
-        end)
-        profiles.lifecycle.onUnload(function()
-            conn:Disconnect(); for _, r in ipairs(pool) do r.anchor:Destroy() end; folder:Destroy()
-        end)
-    end
-    local ok, err = pcall(initBlockOutline)
-    if not ok then warn("[LUCID Block Outline startup]", err) end
+	local function initBlockOutline()
+		local pool = {}
+		local folder = make("Folder", workspace, {Name = "LucidBlockOutline"})
+		local function hide()
+			for _, r in ipairs(pool) do r.edge.Visible = false; r.fill.Visible = false; r.anchor.Parent = nil end
+		end
+		local function getRecord(i)
+			if pool[i] then return pool[i] end
+			local anchor = make("Part", nil, {Name = "OutlineAnchor", Anchored = true, CanCollide = false,
+				CanTouch = false, CanQuery = false, CastShadow = false, Transparency = 1, Size = Vector3.new(.1, .1, .1)})
+			local edge = make("SelectionBox", anchor, {Adornee = anchor, LineThickness = .04,
+				Color3 = palette.accent, SurfaceTransparency = 1, Visible = false})
+			local fill = make("BoxHandleAdornment", anchor, {Adornee = anchor, Size = anchor.Size,
+				Color3 = palette.accent, Transparency = .85, AlwaysOnTop = false, Visible = false, ZIndex = 0})
+			local r = {anchor = anchor, edge = edge, fill = fill}; pool[i] = r; return r
+		end
+		local function boxesFor(hit)
+			local blocks = M.BlockPlacement
+			local part = hit.part
+			if not part or not part.Parent then return {} end
+			if blocks.isPlacedPart(part) then
+				local instance = blocks.getBlockInstance(part)
+				local boxes = blocks.getOutlineBoxList(instance)
+				if boxes and #boxes > 0 then
+					local result = {}
+					for i = 1, math.min(#boxes, 8) do
+						local b = boxes[i]
+						result[#result + 1] = {cf = CFrame.new((b.boxMin + b.boxMax) / 2), size = b.boxMax - b.boxMin}
+					end
+					return result
+				end
+				local cf, size = blocks.getOutlineBox(instance)
+				return cf and size and {{cf = cf, size = size}} or {}
+			end
+			local cell = blocks.getClickedCell(hit)
+			if not cell then return {} end
+			local size = M.Config.studsPerBlock
+			local center = blocks.getCellCenter(cell)
+			local half = Vector3.new(size, size, size) * .5
+			local lo, hi = blocks.getPartBounds(part)
+			if not lo or not hi then return {} end
+			local min, max = (center - half):Max(lo), (center + half):Min(hi)
+			local span = max - min
+			if math.min(span.X, span.Y, span.Z) < .005 then return {} end
+			return {{cf = CFrame.new((min + max) / 2), size = span}}
+		end
+		local function update()
+			if profiles.performance.paused("blockOutline") or not settings.blockOutline or menuOpen or not M.Build or not M.BlockPlacement
+				or not M.Physics.isWorldLoaded() or M.Camera.isViewDetached() or M.Inventory.isOpen()
+				or M.Entities.isLocalSpectating() or M.Entities.isLocalVanished() then hide(); return end
+			local hit = M.Build.getTargetedBlock()
+			if not hit then hide(); return end
+			local boxes = boxesFor(hit)
+			local now = time()
+			local color = utility.visualColor(settings.outlineColor, now)
+			local mode = settings.outlineStyle
+			local pulse = .5 + .5 * math.sin(now * 4)
+			local width = ({Thin = .022, Normal = .042, Thick = .065})[settings.outlineWidth] or .042
+			local edgeColor = mode == "Gradient" and color:Lerp(Color3.fromRGB(255,255,255), pulse * .6) or color
+			for i, b in ipairs(boxes) do
+				local r = getRecord(i)
+				local padding = math.max(.018, width * .7)
+				r.anchor.Size = b.size + Vector3.new(padding, padding, padding)
+				r.anchor.CFrame = b.cf
+				r.edge.Color3 = edgeColor; r.edge.LineThickness = width; r.edge.Visible = true
+				r.fill.Size = r.anchor.Size + Vector3.new(.006, .006, .006)
+				r.fill.Color3 = mode == "Gradient" and color:Lerp(edgeColor, .45) or color
+				r.fill.Transparency = mode == "Pulse" and (.91 - .20 * pulse) or mode == "Gradient" and (.84 - .12 * pulse) or .79
+				r.fill.Visible = mode ~= "Line"
+				if not r.anchor.Parent then r.anchor.Parent = folder end
+			end
+			for i = #boxes + 1, #pool do
+				local r = pool[i]; r.anchor.Parent = nil; r.edge.Visible = false; r.fill.Visible = false
+			end
+		end
+		local warned = false
+		local conn = profiles.performance.visual("blockOutline",function()
+			local ok, err = pcall(update)
+			if not ok then
+				hide()
+				if not warned then warn("[LUCID Block Outline]", err); warned = true end
+			else warned = false end
+		end)
+		profiles.lifecycle.onUnload(function()
+			conn:Disconnect(); for _, r in ipairs(pool) do r.anchor:Destroy() end; folder:Destroy()
+		end)
+	end
+	local ok, err = pcall(initBlockOutline)
+	if not ok then warn("[LUCID Block Outline startup]", err) end
 end)()
 
 ;(function()
-    local function initAuroraSky()
-        local palettes = {
-            Mint = {Color3.fromRGB(71,243,173), Color3.fromRGB(84,150,255), Color3.fromRGB(134,255,218)},
-            Violet = {Color3.fromRGB(175,99,255), Color3.fromRGB(85,158,246), Color3.fromRGB(240,166,255)},
-            Dawn = {Color3.fromRGB(255,132,165), Color3.fromRGB(255,186,98), Color3.fromRGB(184,123,246)},
-        }
-        local anchor, curtains = nil, {}
-        local SEGMENTS = 9
-        local lastMode, lastIntensity, nextUpdate = nil, nil, 0
-        local function clear()
-            if anchor then anchor:Destroy(); anchor = nil end
-            curtains = {}; lastMode, lastIntensity = nil, nil; nextUpdate = 0
-        end
-        local function build()
-            anchor = make("Part", nil, {Name = "LucidAuroraSky", Anchored = true, CanCollide = false, CanQuery = false,
-                CanTouch = false, CastShadow = false, Transparency = 1, Size = Vector3.new(.1, .1, .1)})
-            for r = 1, 3 do
-                local curtain = {nodes = {}, beams = {}, angle = (r - 1) * math.pi * 2 / 3}
-                for j = 1, SEGMENTS + 1 do
-                    curtain.nodes[j] = make("Attachment", anchor, {Name = "CurtainNode"})
-                end
-                for j = 1, SEGMENTS do
-                    curtain.beams[j] = make("Beam", anchor, {Name = "AuroraRibbon", Attachment0 = curtain.nodes[j],
-                        Attachment1 = curtain.nodes[j + 1], FaceCamera = true, LightEmission = 1, LightInfluence = 0,
-                        Segments = 5, Width0 = 1, Width1 = 1})
-                end
-                curtains[r] = curtain
-            end
-        end
-        local function update()
-            local mode = profiles.performance.paused("auroraSky") and "Off" or settings.auroraSky
-            local colors = palettes[mode]
-            local camera = workspace.CurrentCamera
-            if not colors or not camera or not M.Physics.isWorldLoaded() or M.Camera.isViewDetached() then
-                if anchor then clear() end
-                return
-            end
-            local now = time()
-            if now < nextUpdate and mode == lastMode and settings.auroraIntensity == lastIntensity then return end
-            nextUpdate = now + 1 / 24
-            if not anchor then build() end
-            local change = lastMode ~= mode or lastIntensity ~= settings.auroraIntensity
-            lastMode, lastIntensity = mode, settings.auroraIntensity
-            local block = M.Config.studsPerBlock
-            anchor.CFrame = CFrame.new(camera.CFrame.Position)
-            local bright = lastIntensity == "Bright"
-            for r, curtain in ipairs(curtains) do
-                local radial = Vector3.new(math.cos(curtain.angle), 0, math.sin(curtain.angle))
-                local tangent = Vector3.new(-math.sin(curtain.angle), 0, math.cos(curtain.angle))
-                local heights = {}
-                for j, node in ipairs(curtain.nodes) do
-                    local t = (j - 1) / SEGMENTS
-                    local arc = math.sin(t * math.pi)
-                    local phase = t * math.pi * 2 + r * .95
-                    local distance = 44 + 5 * math.sin(phase + now * .17)
-                    local y = 22 + 8 * arc + 3 * math.sin(phase * 1.6 + now * .23)
-                    node.Position = (radial * distance + tangent * ((t - .5) * 68) + Vector3.new(0, y, 0)) * block
-                    heights[j] = (.22 + arc * (bright and 6.8 or 4.6) + math.abs(math.sin(phase + now * .3)) * .75) * block
-                end
-                for j, beam in ipairs(curtain.beams) do
-                    beam.Width0 = heights[j]; beam.Width1 = heights[j + 1]
-                    if change then
-                        local a, b = (j - 1) / SEGMENTS, j / SEGMENTS
-                        local c0 = colors[1]:Lerp(colors[2], .5 + .5 * math.sin(a * math.pi * 2 + r))
-                        local c1 = colors[1]:Lerp(colors[2], .5 + .5 * math.sin(b * math.pi * 2 + r))
-                        beam.Color = ColorSequence.new(c0:Lerp(colors[3], .24), c1:Lerp(colors[3], .24))
-                        local alpha = bright and .27 or .48
-                        local left = 1 - (1 - alpha) * math.max(0, math.sin(a * math.pi)) ^ .65
-                        local right = 1 - (1 - alpha) * math.max(0, math.sin(b * math.pi)) ^ .65
-                        beam.Transparency = NumberSequence.new(left, right)
-                    end
-                end
-            end
-            if not anchor.Parent then anchor.Parent = workspace end
-        end
-        local warned = false
-        local conn = profiles.performance.visual("auroraSky",function()
-            local ok, err = pcall(update)
-            if not ok then
-                clear(); if not warned then warn("[LUCID Aurora Sky]", err); warned = true end
-            else warned = false end
-        end)
-        profiles.lifecycle.onUnload(function() conn:Disconnect(); clear() end)
-    end
-    local ok, err = pcall(initAuroraSky)
-    if not ok then warn("[LUCID Aurora Sky startup]", err) end
+	local function initAuroraSky()
+		local palettes = {
+			Mint = {Color3.fromRGB(71,243,173), Color3.fromRGB(84,150,255), Color3.fromRGB(134,255,218)},
+			Violet = {Color3.fromRGB(175,99,255), Color3.fromRGB(85,158,246), Color3.fromRGB(240,166,255)},
+			Dawn = {Color3.fromRGB(255,132,165), Color3.fromRGB(255,186,98), Color3.fromRGB(184,123,246)},
+		}
+		local anchor, curtains = nil, {}
+		local SEGMENTS = 9
+		local lastMode, lastIntensity, nextUpdate = nil, nil, 0
+		local function clear()
+			if anchor then anchor:Destroy(); anchor = nil end
+			curtains = {}; lastMode, lastIntensity = nil, nil; nextUpdate = 0
+		end
+		local function build()
+			anchor = make("Part", nil, {Name = "LucidAuroraSky", Anchored = true, CanCollide = false, CanQuery = false,
+				CanTouch = false, CastShadow = false, Transparency = 1, Size = Vector3.new(.1, .1, .1)})
+			for r = 1, 3 do
+				local curtain = {nodes = {}, beams = {}, angle = (r - 1) * math.pi * 2 / 3}
+				for j = 1, SEGMENTS + 1 do
+					curtain.nodes[j] = make("Attachment", anchor, {Name = "CurtainNode"})
+				end
+				for j = 1, SEGMENTS do
+					curtain.beams[j] = make("Beam", anchor, {Name = "AuroraRibbon", Attachment0 = curtain.nodes[j],
+						Attachment1 = curtain.nodes[j + 1], FaceCamera = true, LightEmission = 1, LightInfluence = 0,
+						Segments = 5, Width0 = 1, Width1 = 1})
+				end
+				curtains[r] = curtain
+			end
+		end
+		local function update()
+			local mode = profiles.performance.paused("auroraSky") and "Off" or settings.auroraSky
+			local colors = palettes[mode]
+			local camera = workspace.CurrentCamera
+			if not colors or not camera or not M.Physics.isWorldLoaded() or M.Camera.isViewDetached() then
+				if anchor then clear() end
+				return
+			end
+			local now = time()
+			if now < nextUpdate and mode == lastMode and settings.auroraIntensity == lastIntensity then return end
+			nextUpdate = now + 1 / 24
+			if not anchor then build() end
+			local change = lastMode ~= mode or lastIntensity ~= settings.auroraIntensity
+			lastMode, lastIntensity = mode, settings.auroraIntensity
+			local block = M.Config.studsPerBlock
+			anchor.CFrame = CFrame.new(camera.CFrame.Position)
+			local bright = lastIntensity == "Bright"
+			for r, curtain in ipairs(curtains) do
+				local radial = Vector3.new(math.cos(curtain.angle), 0, math.sin(curtain.angle))
+				local tangent = Vector3.new(-math.sin(curtain.angle), 0, math.cos(curtain.angle))
+				local heights = {}
+				for j, node in ipairs(curtain.nodes) do
+					local t = (j - 1) / SEGMENTS
+					local arc = math.sin(t * math.pi)
+					local phase = t * math.pi * 2 + r * .95
+					local distance = 44 + 5 * math.sin(phase + now * .17)
+					local y = 22 + 8 * arc + 3 * math.sin(phase * 1.6 + now * .23)
+					node.Position = (radial * distance + tangent * ((t - .5) * 68) + Vector3.new(0, y, 0)) * block
+					heights[j] = (.22 + arc * (bright and 6.8 or 4.6) + math.abs(math.sin(phase + now * .3)) * .75) * block
+				end
+				for j, beam in ipairs(curtain.beams) do
+					beam.Width0 = heights[j]; beam.Width1 = heights[j + 1]
+					if change then
+						local a, b = (j - 1) / SEGMENTS, j / SEGMENTS
+						local c0 = colors[1]:Lerp(colors[2], .5 + .5 * math.sin(a * math.pi * 2 + r))
+						local c1 = colors[1]:Lerp(colors[2], .5 + .5 * math.sin(b * math.pi * 2 + r))
+						beam.Color = ColorSequence.new(c0:Lerp(colors[3], .24), c1:Lerp(colors[3], .24))
+						local alpha = bright and .27 or .48
+						local left = 1 - (1 - alpha) * math.max(0, math.sin(a * math.pi)) ^ .65
+						local right = 1 - (1 - alpha) * math.max(0, math.sin(b * math.pi)) ^ .65
+						beam.Transparency = NumberSequence.new(left, right)
+					end
+				end
+			end
+			if not anchor.Parent then anchor.Parent = workspace end
+		end
+		local warned = false
+		local conn = profiles.performance.visual("auroraSky",function()
+			local ok, err = pcall(update)
+			if not ok then
+				clear(); if not warned then warn("[LUCID Aurora Sky]", err); warned = true end
+			else warned = false end
+		end)
+		profiles.lifecycle.onUnload(function() conn:Disconnect(); clear() end)
+	end
+	local ok, err = pcall(initAuroraSky)
+	if not ok then warn("[LUCID Aurora Sky startup]", err) end
 end)()
 
 ;(function()
-    local function initWorldPalette()
-        local presets = {
-            Pastel = Color3.fromRGB(222,198,226), Twilight = Color3.fromRGB(102,103,156),
-            Autumn = Color3.fromRGB(207,133,77), Porcelain = Color3.fromRGB(223,225,230),
-        }
-        local saved = {}
-        local lastMode, lastStrength, nextUpdate = nil, nil, 0
-        local function restore(object, record)
-            pcall(function() if object[record.key] == record.applied then object[record.key] = record.original end end)
-        end
-        local function clear()
-            for object, record in pairs(saved) do restore(object, record); saved[object] = nil end
-            nextUpdate = 0
-        end
-        local function tint(object, key, mode, color, strength, seen)
-            local current = object[key]
-            local old = saved[object]
-            if not old or current ~= old.applied then
-                old = {original = current, key = key}; saved[object] = old
-            end
-            local base = old.original
-            local target = color
-            if mode == "Porcelain" then
-                local l = base.R * .2126 + base.G * .7152 + base.B * .0722
-                target = Color3.new(.31 + .58 * l, .34 + .57 * l, .37 + .56 * l)
-            elseif mode == "Pastel" then
-                local l = base.R * .2126 + base.G * .7152 + base.B * .0722
-                target = color:Lerp(Color3.new(l, l, l), .30)
-            end
-            object[key] = base:Lerp(target, strength)
-            old.applied = object[key]; seen[object] = true
-        end
-        local function update()
-            local mode = profiles.performance.paused("worldPalette") and "Off" or settings.worldPalette
-            local changed = mode ~= lastMode or settings.paletteStrength ~= lastStrength
-            if changed then clear(); lastMode, lastStrength = mode, settings.paletteStrength end
-            local color = presets[mode]
-            if not color or not M.Physics.isWorldLoaded() or M.Camera.isViewDetached()
-                or not M.Blocks or not M.Blocks.getOverlappingParts then
-                if next(saved) then clear() end; return
-            end
-            local camera = workspace.CurrentCamera
-            if not camera then clear(); return end
-            local now = time()
-            if now < nextUpdate then return end
-            nextUpdate = now + .5
-            local block = M.Config.studsPerBlock
-            local origin = camera.CFrame.Position
-            local range = Vector3.new(14, 8, 14) * block
-            local candidates, unique = {}, {}
-            for _, entry in ipairs(M.Blocks.getOverlappingParts(origin - range, origin + range)) do
-                local part, info = entry.part, entry.info
-                if info and not info.fluid and part and part.Parent and part:IsA("BasePart")
-                    and not unique[part] and not M.Blocks.isInvisibleBarrier(part) and M.Blocks.isSolid(part)
-                    and part.Transparency < .99 then
-                    unique[part] = true
-                    candidates[#candidates + 1] = {part = part, distance = (part.Position - origin).Magnitude}
-                end
-            end
-            table.sort(candidates, function(a, b) return a.distance < b.distance end)
-            local seen = {}
-            local strength = lastStrength == "Bold" and .61 or .34
-            for i = 1, math.min(144, #candidates) do
-                local part = candidates[i].part
-                tint(part, "Color", mode, color, strength, seen)
-                for _, obj in ipairs(part:GetChildren()) do
-                    if obj:IsA("Texture") or obj:IsA("Decal") then tint(obj, "Color3", mode, color, strength * .75, seen) end
-                end
-            end
-            for object, record in pairs(saved) do if not seen[object] then restore(object, record); saved[object] = nil end end
-        end
-        local warned = false
-        local conn = profiles.performance.visual("worldPalette",function()
-            local ok, err = pcall(update)
-            if not ok then clear(); if not warned then warn("[LUCID World Palette]", err); warned = true end
-            else warned = false end
-        end)
-        profiles.lifecycle.onUnload(function() conn:Disconnect(); clear() end)
-    end
-    local ok, err = pcall(initWorldPalette)
-    if not ok then warn("[LUCID World Palette startup]", err) end
+	local function initWorldPalette()
+		local presets = {
+			Pastel = Color3.fromRGB(222,198,226), Twilight = Color3.fromRGB(102,103,156),
+			Autumn = Color3.fromRGB(207,133,77), Porcelain = Color3.fromRGB(223,225,230),
+		}
+		local saved = {}
+		local lastMode, lastStrength, nextUpdate = nil, nil, 0
+		local function restore(object, record)
+			pcall(function() if object[record.key] == record.applied then object[record.key] = record.original end end)
+		end
+		local function clear()
+			for object, record in pairs(saved) do restore(object, record); saved[object] = nil end
+			nextUpdate = 0
+		end
+		local function tint(object, key, mode, color, strength, seen)
+			local current = object[key]
+			local old = saved[object]
+			if not old or current ~= old.applied then
+				old = {original = current, key = key}; saved[object] = old
+			end
+			local base = old.original
+			local target = color
+			if mode == "Porcelain" then
+				local l = base.R * .2126 + base.G * .7152 + base.B * .0722
+				target = Color3.new(.31 + .58 * l, .34 + .57 * l, .37 + .56 * l)
+			elseif mode == "Pastel" then
+				local l = base.R * .2126 + base.G * .7152 + base.B * .0722
+				target = color:Lerp(Color3.new(l, l, l), .30)
+			end
+			object[key] = base:Lerp(target, strength)
+			old.applied = object[key]; seen[object] = true
+		end
+		local function update()
+			local mode = profiles.performance.paused("worldPalette") and "Off" or settings.worldPalette
+			local changed = mode ~= lastMode or settings.paletteStrength ~= lastStrength
+			if changed then clear(); lastMode, lastStrength = mode, settings.paletteStrength end
+			local color = presets[mode]
+			if not color or not M.Physics.isWorldLoaded() or M.Camera.isViewDetached()
+				or not M.Blocks or not M.Blocks.getOverlappingParts then
+				if next(saved) then clear() end; return
+			end
+			local camera = workspace.CurrentCamera
+			if not camera then clear(); return end
+			local now = time()
+			if now < nextUpdate then return end
+			nextUpdate = now + .5
+			local block = M.Config.studsPerBlock
+			local origin = camera.CFrame.Position
+			local range = Vector3.new(14, 8, 14) * block
+			local candidates, unique = {}, {}
+			for _, entry in ipairs(M.Blocks.getOverlappingParts(origin - range, origin + range)) do
+				local part, info = entry.part, entry.info
+				if info and not info.fluid and part and part.Parent and part:IsA("BasePart")
+					and not unique[part] and not M.Blocks.isInvisibleBarrier(part) and M.Blocks.isSolid(part)
+					and part.Transparency < .99 then
+					unique[part] = true
+					candidates[#candidates + 1] = {part = part, distance = (part.Position - origin).Magnitude}
+				end
+			end
+			table.sort(candidates, function(a, b) return a.distance < b.distance end)
+			local seen = {}
+			local strength = lastStrength == "Bold" and .61 or .34
+			for i = 1, math.min(144, #candidates) do
+				local part = candidates[i].part
+				tint(part, "Color", mode, color, strength, seen)
+				for _, obj in ipairs(part:GetChildren()) do
+					if obj:IsA("Texture") or obj:IsA("Decal") then tint(obj, "Color3", mode, color, strength * .75, seen) end
+				end
+			end
+			for object, record in pairs(saved) do if not seen[object] then restore(object, record); saved[object] = nil end end
+		end
+		local warned = false
+		local conn = profiles.performance.visual("worldPalette",function()
+			local ok, err = pcall(update)
+			if not ok then clear(); if not warned then warn("[LUCID World Palette]", err); warned = true end
+			else warned = false end
+		end)
+		profiles.lifecycle.onUnload(function() conn:Disconnect(); clear() end)
+	end
+	local ok, err = pcall(initWorldPalette)
+	if not ok then warn("[LUCID World Palette startup]", err) end
 end)()
 
 -- === CUSTOM COMBAT SOUNDS (local audio only) ===
