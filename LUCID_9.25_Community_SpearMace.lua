@@ -718,7 +718,7 @@ local settings = {
     aimRange = "3", triggerRange = "3", auraRange="3", auraAutoJump="On", auraReturnView="On", auraCameraMode="Fixed",
     aspectMode = "Native", aspectWidth = "16", aspectHeight = "9",
     quickMaceEnabled = false, quickMaceMode = "Manual", elytraMacePrep = "Off",
-    spearMaceSpearSlot = "Auto", spearMaceMaceSlot = "Auto",
+    spearMaceSpearSlot = "Auto", spearMaceMaceSlot = "Auto", spearLunge = "Вкл",
     esp = false, worldParticles = true, worldParticleDensity = "Normal", jumpParticles = false, dummyESP = false, dummyNames = false, placeEffect = true, hand = "Main",
     Main = {x=0,y=0,z=0,size=1,pitch=0,yaw=0,roll=0},
     Offhand = {x=0,y=0,z=0,size=1,pitch=0,yaw=0,roll=0},
@@ -1212,7 +1212,10 @@ end)()
 
 function utility.quickMaceIdleText()
     if not settings.quickMaceEnabled then return "Disabled" end
-    return settings.quickMaceMode=="SpearMace" and "SpearMace · hotbar" or "Tap MACE / assigned key"
+    if settings.quickMaceMode=="SpearMace" then
+        return settings.spearLunge=="Вкл" and "SpearMace · выпад" or "SpearMace · hotbar"
+    end
+    return "Tap MACE / assigned key"
 end
 ;(function()
     local function refresh()
@@ -1221,6 +1224,7 @@ end
     end
     local slots={"Auto","1","2","3","4","5","6","7","8","9"}
     cycleRow(combatPage,"Swap input","quickMaceMode",{"Manual","Practice click","SpearMace"},544,30,refresh)
+    cycleRow(combatPage,"Выпад","spearLunge",{"Вкл","Выкл"},0,30,refresh)
     cycleRow(combatPage,"Spear slot","spearMaceSpearSlot",slots,0,30,refresh)
     cycleRow(combatPage,"Mace slot","spearMaceMaceSlot",slots,0,30,refresh)
 end)()
@@ -1721,7 +1725,7 @@ end)
         ["Auto Totem"]="Подставляет доступный тотем в свободную руку.",
         ["Auto Potion"]="Проверяет эффекты и использует подходящее зелье, если оно есть.",
         ["Elytra Swap"]="Меняет нагрудник на элитры и обратно. Для фейерверка назначь отдельную клавишу.",
-        ["Mace Swap"]="Manual — выбирает булаву и возвращает прежний предмет. SpearMace — одним нажатием штатно переключает копьё и булаву в хотбаре.",
+        ["Mace Swap"]="Manual — выбирает булаву и возвращает прежний предмет. SpearMace — выбирает копьё и делает один клик ЛКМ для выпада. Следующее нажатие выбирает булаву.",
         ["Wind Charge"]="Включи модуль, выбери Jump и назначь Wind use key. Клавиша или кнопка WIND запускает прыжок и бросок под ноги. Нужен заряд в хотбаре.",
         ["Pearl + Wind"]="Бросает жемчуг вверх, затем выпускает заряд ветра в том же направлении.",
         ["Pearl Throw"]="По бинду бросает жемчуг туда, куда направлен прицел.",
@@ -1783,7 +1787,8 @@ end)
         ["Firework key"]="Клавиша запуска фейерверка во время полёта.",
         ["Bind held firework"]="Запомнить фейерверк, который ты держишь.",
         ["Mace on chest swap"]="Подготовить булаву после смены нагрудника.",
-        ["Swap input"]="Выбери SpearMace для ручного переключения копьё ↔ булава. Удары выполняешь сам.",
+        ["Swap input"]="Выбери SpearMace и назначь клавишу действия. Если копьё уже в руке, нажатие выберет булаву.",
+        ["Выпад"]="Один клик после выбора копья. В ручном режиме проверь номер слота копья. Выключи для обычной смены слотов.",
         ["Spear slot"]="Auto ищет копьё в хотбаре. Если не найдено, выбери его слот 1–9.",
         ["Mace slot"]="Auto ищет булаву в хотбаре. Если не найдена, выбери её слот 1–9.",
         ["Mace action key"]="BD назначает клавишу действия. В режиме SpearMace одно нажатие выбирает один из двух слотов.",
@@ -2048,7 +2053,7 @@ end)
         {"Auto Totem", {}, "Utility; requires the item."},
         {"Auto Potion", {}, "Utility; requires matching potions."},
         {"Elytra Swap", {"Elytra button size", "Swap key", "Firework key", "Bind held firework", "Mace on chest swap"}, "Assign separate BD keys for equipment swap and firework use."},
-        {"Mace Swap", {"Swap input","Spear slot","Mace slot","Mace action key"}, "SpearMace swaps two hotbar slots on your action key."},
+        {"Mace Swap", {"Swap input","Выпад","Spear slot","Mace slot","Mace action key"}, "SpearMace swaps two hotbar slots on your action key."},
         {"Wind Charge", {"Wind mode","Wind use key","Wind delay (ms)","Wind button size"}, "Назначь клавишу действия в Wind use key."},
         {"Pearl + Wind", {"Equip mace after combo", "Combo delay (s)", "Upward angle"}, "Throws pearl then Wind Charge along the confirmed first throw direction. Delay is the minimum time between uses; actual slot/cooldown still apply."},
         {"Pearl Throw", {}, "Enable and assign BD. One pearl in your current look direction; no aim adjustment."},
@@ -6908,11 +6913,13 @@ end)()
                     and stack.count > 0 and stack.count < math.huge
                     and (stack.durability == nil or (type(stack.durability) == "number" and stack.durability > 0))
             end
+            local pendingLunge,focusLost=nil,false
             local function actionCaption()
                 if settings.quickMaceMode=="SpearMace" then return "S/M" end
                 return restoreSlot and "BACK" or "MACE"
             end
             utility.clearQuickMace = function()
+                pendingLunge=nil
                 restoreSlot=nil
                 utility.mobileMace.Text=utility.keyCaption(actionCaption(),settings.maceUseKey)
             end
@@ -6920,8 +6927,8 @@ end)()
                 M.Inventory.selectSlot_5(i)
                 return M.Inventory.getSelectedSlot_5() == i and stackMatches(M.Inventory.getSelectedStack(), expected)
             end
-            -- SpearMace is a one-key, one-native-selection hotbar shortcut.
-            -- It does not execute swings, change weapon cooldown or automate another selection.
+            -- A physical swap input can queue one primary click for the confirmed spear.
+            -- No targeting, added movement, repeat loop or cooldown changes.
             local function usableStack(stack)
                 return type(stack)=="table" and type(stack.itemId)=="string"
                     and type(stack.count)=="number" and stack.count>0 and stack.count<math.huge
@@ -6952,6 +6959,55 @@ end)()
                     if matchesWeapon(slots[i],kind) then return i end
                 end
             end
+            local function checkLunge(t)
+                if focusLost or not settings.quickMaceEnabled or settings.quickMaceMode~="SpearMace"
+                    or settings.spearLunge~="Вкл" or menuOpen or utility.layoutEditing or utility.busy
+                    or profiles.binds.pending or UserInputService:GetFocusedTextBox()
+                    or game:GetService("GuiService").MenuIsOpen or M.Inventory.isOpen()
+                    or M.Keybind.isInputBlocked() or M.Movement.isUsingItem() or utility.mouseInputFree()
+                    or M.Camera.isViewDetached() or not M.Physics.isWorldLoaded()
+                    or M.Entities.isLocalSpectating() or M.Entities.isLocalVanished()
+                    or Players.LocalPlayer.Character~=t.character then return "Выпад отменён" end
+                local held=M.Inventory.getSelectedStack()
+                if M.Inventory.getSelectedSlot_5()~=t.slot or not usableStack(held)
+                    or not stackMatches(held,t.stack) then return "Слот изменился" end
+                if UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1)
+                    or (M.Combat and M.Combat.hasPendingSwing and M.Combat.hasPendingSwing()) then
+                    return "Удар уже начат"
+                end
+                if M.PvpArea and not M.PvpArea.canUseWeaponsAt(M.Movement.getPosition()) then
+                    return "Здесь нельзя атаковать"
+                end
+                local now=time()
+                if now>t.deadline then return "Выпад отменён" end
+                if now<t.ready then return nil end
+                if M.Cooldowns and M.Cooldowns.isCoolingDown(t.stack.itemId) then
+                    return "Копьё на перезарядке"
+                end
+                -- Consume before dispatch so a callback or frame can never repeat this input.
+                pendingLunge=nil
+                if UserInputService.MouseEnabled and not utility.touchMode and type(mouse1click)=="function"
+                    and UserInputService.MouseBehavior==Enum.MouseBehavior.LockCenter then
+                    if mouse1click()==false then return "ЛКМ недоступна" end
+                    return "Копьё · ЛКМ"
+                end
+                if type(M.Keybind.pressAction_5)~="function" or M.Keybind.isActionBlocked("attack")
+                    or M.Keybind.isActionDown("attack") then return "Нажми ЛКМ вручную" end
+                if M.Keybind.pressAction_5("attack")==false then return "Нажми ЛКМ вручную" end
+                return "Копьё · запрос удара"
+            end
+            local function cancelLunge()
+                if pendingLunge then
+                    pendingLunge=nil
+                    utility.quickMaceStatus.Text="Выпад отменён"
+                end
+            end
+            profiles.lifecycle.connect(UserInputService.WindowFocusReleased,function()
+                focusLost=true
+                cancelLunge()
+            end)
+            profiles.lifecycle.connect(UserInputService.WindowFocused,function() focusLost=false end)
+            profiles.lifecycle.connect(Players.LocalPlayer.CharacterAdded,cancelLunge)
             local function spearMaceSelect(slots,current)
                 restoreSlot=nil
                 local spear=weaponSlot(slots,current,settings.spearMaceSpearSlot,"spear")
@@ -6961,7 +7017,14 @@ end)()
                 if spear==mace then return "Use two different slots" end
                 local destination=current==spear and mace or spear
                 local name=destination==spear and "Spear" or "Mace"
-                if not selectSlot(destination,copyStack(slots[destination])) then return "Selection not confirmed" end
+                local expected=copyStack(slots[destination])
+                if not selectSlot(destination,expected) then return "Selection not confirmed" end
+                if destination==spear and settings.spearLunge=="Вкл" and not focusLost then
+                    local now=time()
+                    pendingLunge={slot=spear,stack=expected,ready=now+.05,deadline=now+.25,
+                        character=Players.LocalPlayer.Character}
+                    return "Копьё · подготовка"
+                end
                 return name.." selected · "..destination
             end
             local function quickSelect(mode)
@@ -7006,6 +7069,7 @@ end)()
                 return "Put mace in hotbar"
             end
             utility.quickMaceSelect = function(mode)
+                pendingLunge=nil
                 local ok, result = pcall(quickSelect, mode)
                 if not ok then
                     restoreSlot = nil
@@ -7025,6 +7089,7 @@ end)()
                 end
             end
             local input = profiles.lifecycle.connect(UserInputService.InputBegan, function(event, processed)
+                if pendingLunge and event.UserInputType==Enum.UserInputType.MouseButton1 then cancelLunge() end
                 if processed or not settings.quickMaceEnabled or menuOpen or utility.layoutEditing then return end
                 if event.UserInputType ~= Enum.UserInputType.MouseButton1 or settings.quickMaceMode ~= "Practice click" then return end
                 local ok, target = pcall(function()
@@ -7036,12 +7101,20 @@ end)()
                 if ok and target then utility.quickMaceSelect("equip") end
             end)
             local conn = profiles.lifecycle.connect(RunService.RenderStepped, function()
+                if pendingLunge then
+                    local ok,result=pcall(checkLunge,pendingLunge)
+                    if not ok or result then
+                        pendingLunge=nil
+                        utility.quickMaceStatus.Text=ok and result or "Нажми ЛКМ вручную"
+                        if not ok then warn("[LUCID SpearMace]",result) end
+                    end
+                end
                 utility.mobileMace.Visible = utility.layoutEditing or (utility.touchMode and settings.quickMaceEnabled and not menuOpen)
                 if not settings.quickMaceEnabled and settings.elytraMacePrep ~= "On" then restoreSlot = nil end
                 if restoreSlot and M.Inventory.getSelectedSlot_5() ~= restoreSlot.maceSlot then restoreSlot = nil end
                 profiles.performance.text(utility.mobileMace,utility.keyCaption(actionCaption(),settings.maceUseKey))
             end)
-            profiles.lifecycle.onUnload(function() input:Disconnect(); conn:Disconnect(); restoreSlot = nil end)
+            profiles.lifecycle.onUnload(function() pendingLunge=nil; input:Disconnect(); conn:Disconnect(); restoreSlot = nil end)
         end
         initQuickMace()
     end)()
@@ -10346,7 +10419,7 @@ if profiles.lifecycle.state ~= "active" then return end
         if data.options.auraRange==nil then data.options.auraRange=defaults.options.auraRange end
         if data.options.auraAutoJump==nil then data.options.auraAutoJump=defaults.options.auraAutoJump end
         if data.options.auraCameraMode==nil then data.options.auraCameraMode=defaults.options.auraCameraMode end
-        for _,key in ipairs({"hudTheme","guiBackground","guiAccent","hudBackground","hudAccent","auraReturnView","spearMaceSpearSlot","spearMaceMaceSlot"}) do
+        for _,key in ipairs({"hudTheme","guiBackground","guiAccent","hudBackground","hudAccent","auraReturnView","spearMaceSpearSlot","spearMaceMaceSlot","spearLunge"}) do
             if data.options[key]==nil then data.options[key]=defaults.options[key] end
         end
         if data.options.fpsBoost == nil then data.options.fpsBoost = defaults.options.fpsBoost end
