@@ -1864,7 +1864,7 @@ end)
         ["Auto Tool"]="Удерживай ЛКМ на блоке или сделай долгое нажатие на экране. Сначала ищет инструмент в хотбаре, затем в инвентаре. Ручная смена слота до отпускания имеет приоритет.",
         ["Из инвентаря"]="Если нужного инструмента нет в хотбаре, ищет его в слотах 10–36. При обмене может открыться инвентарь.",
         ["Возврат слота"]="При отпускании возвращает прежний слот и одолженный инструмент. Если выключить, инструмент останется в хотбаре.",
-        ["No Slow"]="Восстанавливает шаг на земле во время еды и в паутине с небольшим ускорением. Движение обновляется каждый кадр, поиск паутины оптимизирован. Бинд BD общий. При откате или отказе движения No Slow отключается.",
+        ["No Slow"]="Восстанавливает шаг на земле во время еды и в паутине. Проверка еды и паутины обновляется быстро. При откате или отказе движения модуль ставит шаг на паузу, но не выключается. Отпусти WASD и начни движение заново.",
         ["Еда"]="Когда ешь предмет из выбранного слота, продолжай идти на WASD. Поднятый щит и натянутый лук сохраняют обычное поведение.",
         ["Паутина"]="Поддерживает шаг при движении по паутине. Если в это время ешь, скорость не складывается.",
         ["Ломать щит"]="Когда цель под прицелом поднимает щит, меняет меч на топор из хотбара. Trigger повторяет удары по готовности. При снятии блока возвращает меч.",
@@ -5979,6 +5979,10 @@ end)()
     end
     -- Block controller path for characters that do not use Roblox Humanoids.
     local guide=false
+    -- Custom movement controller: use its gentler ordinary pace and a bounded
+    -- 30 Hz guide cadence. Detection/Humanoid updates still run every frame.
+    local GUIDE_INTERVAL=1/30
+    local guideElapsed=0
     local baseSpeed=4.3
     local probePos,previous,travelFrom,travelDir,destination
     local probeTime,travelTime=0,0
@@ -5990,6 +5994,7 @@ end)()
             if ok then guide=false end
         end
         travelFrom,travelDir,travelTime,destination=nil,nil,0,nil
+        guideElapsed=0
     end
     utility.stopWebWalk=stopWalk
     local function clearWalk()
@@ -6020,9 +6025,11 @@ end)()
         if message then report(message) end
     end
     local function stopOnCorrection(msg)
-        pauseWalk(msg)
-        settings.noSlowOn=false
-        if profiles.switches and profiles.switches.noSlowOn then profiles.switches.noSlowOn(false,false) end
+        -- Respect a rejected/corrected step, but do not switch off the feature.
+        -- Wait for the user to release movement or for the slowdown to end.
+        failed=true
+        lastResult=msg.." · отпусти WASD"
+        pauseWalk(lastResult)
     end
     local function walk(dt)
         local m=M.Movement
@@ -6039,17 +6046,17 @@ end)()
         end
         local dir=direction()
         if not dir then
-            failed=false
+            if failed then failed=false;lastResult=nil end
             pauseWalk(lastResult or "Блоки · ожидание WASD");return
         end
         local pos=m.getPosition()
         if typeof(pos)~="Vector3" then pauseWalk("Нет позиции");return end
         if previous and (pos-previous).Magnitude>1.25 then
-            if guide then stopOnCorrection("Откат · выключено") else pauseWalk("Смена позиции") end
+            if guide then stopOnCorrection("Откат") else pauseWalk("Смена позиции") end
             return
         end
         if guide and previous and travelDir and flat(pos-previous):Dot(travelDir)<-.08 then
-            stopOnCorrection("Откат · выключено");return
+            stopOnCorrection("Откат");return
         end
         previous=pos
         local cause=reason()
@@ -6078,8 +6085,8 @@ end)()
             return
         end
         probePos=nil;probeTime=0
-        if failed then return end
-        local targetSpeed=baseSpeed*SPEED_FACTOR
+        if failed then report(lastResult or "Движение · пауза");return end
+        local targetSpeed=baseSpeed
         if not travelFrom or travelDir:Dot(dir)<.85 then
             if not travelFrom then lastResult=nil end
             travelFrom=pos;travelDir=dir;travelTime=0
@@ -6099,8 +6106,16 @@ end)()
         end
         -- If the controller has also moved the player, count that progress
         -- toward this step. Do not accumulate a backlog of deferred motion.
+        guideElapsed=math.min(guideElapsed+dt,.065)
+        if guide and guideElapsed+0.0001<GUIDE_INTERVAL then
+            report(lastResult or (cause.." · проверка"))
+            return
+        end
+        local stepDt=guideElapsed
+        guideElapsed=0
+        if stepDt<=0 then return end
         local extra=destination and math.max(0,flat(pos-destination):Dot(dir)) or 0
-        local distance=math.min(targetSpeed*dt,.25)-extra
+        local distance=math.min(targetSpeed*stepDt,.25)-extra
         if distance<=.0001 then
             stopWalk()
             report("Обычная ходьба")
