@@ -6113,6 +6113,13 @@ end)()
             if eating() then return "Еда" end
             return "Пауза"
         end
+        -- Some touch controllers report the held use action before the
+        -- movement controller publishes isUsingItem. Still require real food.
+        if UserInputService.TouchEnabled and settings.noSlowFood=="Вкл"
+            and M.Keybind and type(M.Keybind.isActionDown)=="function" then
+            local ok,held=pcall(M.Keybind.isActionDown,"useItem")
+            if ok and held==true and eating() then return "Еда" end
+        end
         if settings.noSlowWeb=="Вкл" then
             local inWeb=overlaps()
             if inWeb==nil then return "Нет данных блоков" end
@@ -6128,7 +6135,7 @@ end)()
     -- Block controller path for characters that do not use Roblox Humanoids.
     local guide=false
     local baseSpeed=4.3
-    local probePos,previous,travelFrom,travelDir,destination
+    local probePos,previous,travelFrom,travelDir,destination,travelAmount
     local probeTime,travelTime=0,0
     local failed,focusLost=false,false
     local lastResult,activeCause
@@ -6137,7 +6144,7 @@ end)()
             local ok=pcall(M.Movement.setGuidePosition,nil)
             if ok then guide=false end
         end
-        travelFrom,travelDir,travelTime,destination=nil,nil,0,nil
+        travelFrom,travelDir,travelTime,destination,travelAmount=nil,nil,0,nil,nil
     end
     utility.stopWebWalk=stopWalk
     local function clearWalk()
@@ -6148,20 +6155,122 @@ end)()
         lastResult,activeCause=nil,nil
     end
     local function flat(v) return Vector3.new(v.X,0,v.Z) end
-    local function direction()
+    -- PC keyboard, Roblox touch controls and the game's own movement buttons.
+    local controls,controlsLoading,controlsRetry=nil,false,0
+    local joystickTouch,joystickOrigin,joystickDelta,joystickRadius=nil,nil,nil,70
+    local function clearJoystick()
+        joystickTouch,joystickOrigin,joystickDelta=nil,nil,nil
+    end
+    local function keyboardMove()
         local K=Enum.KeyCode
         local input=UserInputService
-        local x=(input:IsKeyDown(K.D) and 1 or 0)-(input:IsKeyDown(K.A) and 1 or 0)
-        local z=(input:IsKeyDown(K.W) and 1 or 0)-(input:IsKeyDown(K.S) and 1 or 0)
-        if x==0 and z==0 then return end
+        return (input:IsKeyDown(K.D) and 1 or 0)-(input:IsKeyDown(K.A) and 1 or 0),
+            (input:IsKeyDown(K.W) and 1 or 0)-(input:IsKeyDown(K.S) and 1 or 0)
+    end
+    local function actionDown(keys)
+        if not M.Keybind or type(M.Keybind.isActionDown)~="function" then return false end
+        for _,name in ipairs(keys) do
+            local ok,down=pcall(M.Keybind.isActionDown,name)
+            if ok and down==true then return true end
+        end
+        return false
+    end
+    local moveActions={
+        forward={"moveForward","forward","walkForward","move_forward"},
+        back={"moveBackward","backward","moveBack","back","move_backward"},
+        left={"moveLeft","left","strafeLeft","move_left"},
+        right={"moveRight","right","strafeRight","move_right"}
+    }
+    local function loadControls()
+        if controls or controlsLoading or time()<controlsRetry then return end
+        controlsLoading=true;controlsRetry=time()+2
+        profiles.lifecycle.spawn(function()
+            local ok,result=pcall(function()
+                local scripts=Players.LocalPlayer:FindFirstChild("PlayerScripts")
+                local module=scripts and scripts:FindFirstChild("PlayerModule")
+                if not module then return nil end
+                local playerModule=require(module)
+                return playerModule:GetControls()
+            end)
+            if ok and result and type(result.GetMoveVector)=="function" then controls=result end
+            controlsLoading=false
+        end)
+    end
+    local function readMove()
+        local x,z=keyboardMove()
+        if x~=0 or z~=0 then return x,z end
+        if not UserInputService.TouchEnabled and not UserInputService.GamepadEnabled then return 0,0 end
+        loadControls()
+        if controls then
+            local ok,v=pcall(function() return controls:GetMoveVector() end)
+            if ok and typeof(v)=="Vector3" and v.X*v.X+v.Z*v.Z>.12*.12 then
+                return v.X,-v.Z
+            end
+        end
+        -- Custom touch buttons may be routed to the controller's action states
+        -- instead of Roblox PlayerModule.
+        x=(actionDown(moveActions.right) and 1 or 0)-(actionDown(moveActions.left) and 1 or 0)
+        z=(actionDown(moveActions.forward) and 1 or 0)-(actionDown(moveActions.back) and 1 or 0)
+        if x~=0 or z~=0 then return x,z end
+        if joystickTouch and joystickDelta then
+            return joystickDelta.X/joystickRadius,-joystickDelta.Y/joystickRadius
+        end
+        return 0,0
+    end
+    local function movementHeld()
+        local x,z=readMove()
+        return x*x+z*z>.12*.12
+    end
+    local function direction()
+        local x,z=readMove()
+        local amount=math.sqrt(x*x+z*z)
+        if amount<=.12 then return end
         local forward=flat(M.Movement.getLookVector())
         if forward.Magnitude<.001 then
             local yaw=M.Camera.getYaw()
             forward=Vector3.new(-math.sin(yaw),0,-math.cos(yaw))
         else forward=forward.Unit end
         local right=Vector3.new(-forward.Z,0,forward.X)
-        return (forward*z+right*x).Unit
+        return (forward*z+right*x).Unit,math.min(1,amount)
     end
+    local function stickAt(touch)
+        local pg=Players.LocalPlayer:FindFirstChildOfClass("PlayerGui")
+        if not pg then return nil end
+        local ok,objects=pcall(function()
+            return pg:GetGuiObjectsAtPosition(touch.Position.X,touch.Position.Y)
+        end)
+        if not ok then return nil end
+        for _,object in ipairs(objects) do
+            local current=object
+            while current and current~=pg do
+                local n=current.Name:lower():gsub("[^%w]","")
+                if current:IsA("GuiObject") and (n:find("thumbstick",1,true) or n:find("joystick",1,true))
+                    and not n:find("camera",1,true) then
+                    return current
+                end
+                current=current.Parent
+            end
+        end
+    end
+    profiles.lifecycle.connect(UserInputService.TouchStarted,function(touch)
+        if joystickTouch or not settings.noSlowOn or menuOpen or utility.layoutEditing or focusLost then return end
+        local stick=stickAt(touch)
+        if not stick then return end
+        joystickTouch=touch
+        joystickOrigin=Vector2.new(touch.Position.X,touch.Position.Y)
+        joystickDelta=Vector2.zero
+        joystickRadius=math.clamp(math.min(stick.AbsoluteSize.X,stick.AbsoluteSize.Y)*.4,36,82)
+    end)
+    profiles.lifecycle.connect(UserInputService.TouchMoved,function(touch)
+        if touch~=joystickTouch then return end
+        joystickDelta=Vector2.new(touch.Position.X,touch.Position.Y)-joystickOrigin
+    end)
+    profiles.lifecycle.connect(UserInputService.TouchEnded,function(touch)
+        if touch~=joystickTouch then return end
+        clearJoystick()
+        local x,z=keyboardMove()
+        if x==0 and z==0 then stopWalk() end
+    end)
     local function pauseWalk(message)
         stopWalk()
         previous,probePos,probeTime=nil,nil,0
@@ -6185,10 +6294,10 @@ end)()
             or UserInputService:IsKeyDown(Enum.KeyCode.Space) then
             pauseWalk("Блоки · пауза");return
         end
-        local dir=direction()
+        local dir,amount=direction()
         if not dir then
             failed=false
-            pauseWalk(lastResult or "Блоки · ожидание WASD");return
+            pauseWalk(lastResult or (UserInputService.TouchEnabled and "Блоки · ожидание стика" or "Блоки · ожидание WASD"));return
         end
         local pos=m.getPosition()
         if typeof(pos)~="Vector3" then pauseWalk("Нет позиции");return end
@@ -6204,19 +6313,19 @@ end)()
         if cause~=activeCause then
             activeCause=cause
             failed=false;lastResult=nil
-            travelFrom,travelDir,travelTime=nil,nil,0
+            travelFrom,travelDir,travelTime,travelAmount=nil,nil,0,nil
         end
         if cause=="Пауза" or cause=="Нет данных блоков" then pauseWalk(cause);return end
         if not cause then
             stopWalk()
             failed=false
             -- Sample steady ground walking only. Never copy a jump or knockback.
-            if not probePos or (m.isSprinting and m.isSprinting()) then
+            if not probePos or amount<.8 or (m.isSprinting and m.isSprinting()) then
                 probeTime=0;probePos=pos
             else
                 probeTime=probeTime+dt
                 if probeTime>=.24 then
-                    local speed=flat(pos-probePos).Magnitude/probeTime
+                    local speed=flat(pos-probePos).Magnitude/(probeTime*math.max(.8,amount))
                     if speed>=3 and speed<=6 then baseSpeed=speed end
                     probeTime=0;probePos=pos
                 end
@@ -6226,27 +6335,28 @@ end)()
         end
         probePos=nil;probeTime=0
         if failed then return end
-        if not travelFrom or travelDir:Dot(dir)<.85 then
+        if not travelFrom or travelDir:Dot(dir)<.85 or math.abs((travelAmount or amount)-amount)>.20 then
             if not travelFrom then lastResult=nil end
-            travelFrom=pos;travelDir=dir;travelTime=0
+            travelFrom=pos;travelDir=dir;travelTime=0;travelAmount=amount
         else
             travelTime=travelTime+dt
             if travelTime>=.32 then
                 local actual=flat(pos-travelFrom):Dot(travelDir)/travelTime
-                if actual<baseSpeed*.52 then stopOnCorrection("Шаг не принят");return end
-                if actual>baseSpeed*1.35 then
+                local expected=baseSpeed*(travelAmount or amount)
+                if actual<expected*.52 then stopOnCorrection("Шаг не принят");return end
+                if actual>expected*1.35 then
                     failed=true
                     lastResult="Обычная скорость уже есть"
                     pauseWalk(lastResult);return
                 end
                 lastResult=string.format("%s · %.1f бл/с",cause,actual)
-                travelFrom=pos;travelDir=dir;travelTime=0
+                travelFrom=pos;travelDir=dir;travelTime=0;travelAmount=amount
             end
         end
         -- If the controller has also moved the player, count that progress
         -- toward this step. Do not accumulate a backlog of deferred motion.
         local extra=destination and math.max(0,flat(pos-destination):Dot(dir)) or 0
-        local distance=math.min(baseSpeed*dt,.25)-extra
+        local distance=math.min(baseSpeed*amount*dt,.25)-extra
         if distance<=.0001 then
             stopWalk()
             report("Обычная ходьба")
@@ -6311,7 +6421,7 @@ end)()
         end
     end
     utility.refreshWeb=function()
-        reset();clearWalk()
+        reset();clearWalk();clearJoystick()
         if not settings.noSlowOn then report("Выключено");return end
         local char=Players.LocalPlayer.Character
         if char and char:FindFirstChildOfClass("Humanoid") then refresh(0)
@@ -6320,8 +6430,7 @@ end)()
     profiles.lifecycle.connect(RunService.Heartbeat,function(dt)
         if not settings.noSlowOn or (settings.noSlowFood~="Вкл" and settings.noSlowWeb~="Вкл") then return end
         if guide and (focusLost or menuOpen or utility.layoutEditing or UserInputService:GetFocusedTextBox()
-            or not (UserInputService:IsKeyDown(Enum.KeyCode.W) or UserInputService:IsKeyDown(Enum.KeyCode.S)
-            or UserInputService:IsKeyDown(Enum.KeyCode.A) or UserInputService:IsKeyDown(Enum.KeyCode.D))) then
+            or not movementHeld()) then
             stopWalk()
         end
         elapsed=elapsed+dt
@@ -6331,10 +6440,10 @@ end)()
             refresh(delta)
         end
     end)
-    profiles.lifecycle.connect(UserInputService.WindowFocusReleased,function() focusLost=true;pauseWalk() end)
+    profiles.lifecycle.connect(UserInputService.WindowFocusReleased,function() focusLost=true;clearJoystick();pauseWalk() end)
     profiles.lifecycle.connect(UserInputService.WindowFocused,function() focusLost=false end)
-    profiles.lifecycle.connect(Players.LocalPlayer.CharacterAdded,function() reset();clearWalk() end)
-    profiles.lifecycle.onUnload(function() reset();clearWalk() end)
+    profiles.lifecycle.connect(Players.LocalPlayer.CharacterAdded,function() clearJoystick();reset();clearWalk() end)
+    profiles.lifecycle.onUnload(function() clearJoystick();reset();clearWalk() end)
     utility.refreshWeb()
 end)()
 
