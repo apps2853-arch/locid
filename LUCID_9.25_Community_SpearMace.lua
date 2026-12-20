@@ -375,6 +375,8 @@ markText.TextXAlignment=Enum.TextXAlignment.Right
     badge.metricLabel=label(badge.second,"FPS",9,UDim2.fromOffset(7,0),UDim2.fromOffset(27,28),palette.muted,Enum.Font.GothamMedium)
     markText.Parent=badge.second
     function badge.update(mode,fps,ping)
+        badge.fps,badge.ping=fps,ping
+        if badge.layout and badge.layout(mode,fps,ping) then return end
         local compact=mode=="Logo only"
         local both=mode=="FPS + Ping"
         badge.second.Visible=not compact;markText.Visible=not compact
@@ -404,7 +406,7 @@ glass(frame,14,.02)
     local stroke=frame:FindFirstChildOfClass("UIStroke")
     if stroke then stroke.Transparency=.20;stroke.Thickness=1 end
     hairline(frame,UDim2.fromOffset(0,51),UDim2.new(1,0,0,1))
-    hairline(frame,UDim2.fromOffset(0,92),UDim2.new(1,0,0,1))
+    profiles.motion.line=hairline(frame,UDim2.fromOffset(0,92),UDim2.new(1,0,0,1))
     profiles.motion.pageTitle=label(frame,"Combat modules",13,UDim2.fromOffset(16,101),UDim2.fromOffset(303,25),palette.muted,Enum.Font.GothamMedium)
     profiles.motion.inspectors={}
 end)()
@@ -416,7 +418,7 @@ local panelScale=make("UIScale",frame,{Scale=1})
     local cut=make("Frame",mark,{Position=UDim2.fromOffset(5,5),Size=UDim2.fromOffset(13,13),
         BackgroundColor3=palette.glass,BorderSizePixel=0})
     round(cut,4)
-    label(frame,"lucid.",22,UDim2.fromOffset(54,6),UDim2.fromOffset(74,38),palette.text,Enum.Font.GothamBlack)
+    profiles.motion.word=label(frame,"lucid.",22,UDim2.fromOffset(54,6),UDim2.fromOffset(74,38),palette.text,Enum.Font.GothamBlack)
 end)()
 local scopeLabel=label(frame,"LOADING",11,UDim2.new(1,-204,0,13),UDim2.fromOffset(150,25),palette.muted,Enum.Font.Code)
 scopeLabel.TextXAlignment=Enum.TextXAlignment.Right
@@ -568,7 +570,7 @@ local function createSwitch(parent, rowName, detail, y, height)
         BackgroundTransparency = 1, BorderSizePixel = 0,
         Position = UDim2.fromOffset(0,y), Size = UDim2.new(1,0,0,height),
     })
-    label(row,rowName,14,UDim2.fromOffset(1,0),
+    local mainTitle=label(row,rowName,14,UDim2.fromOffset(1,0),
         detail=="" and UDim2.new(1,-53,1,0) or UDim2.new(1,-53,0,24),
         palette.text, Enum.Font.GothamMedium)
     local info=label(row,detail,10,UDim2.fromOffset(1,25),UDim2.new(1,-53,0,16),palette.muted)
@@ -584,21 +586,24 @@ local function createSwitch(parent, rowName, detail, y, height)
         BackgroundColor3 = palette.muted, BorderSizePixel = 0,
     })
     round(knob,8)
-    local entry = {name = rowName, on = false}
+    local entry = {name = rowName, on = false,track=track,knob=knob,info=info,title=mainTitle}
     profiles.binds.rows[row] = entry
     profiles.binds.names[rowName] = entry
     table.insert(profiles.binds.order, entry)
     local function paint(on, fault)
+        entry.fault=fault
         local active = on == true and not fault
+        if entry.refreshLight then entry.refreshLight(active) end
         if entry.on ~= active then
             entry.on = active
             profiles.binds.dirty = true
         end
         profiles.motion.tween(track,"switch",{BackgroundColor3=fault and palette.error or (active and palette.accentDark or palette.glass)},.16)
         profiles.motion.tween(knob,"switch",{BackgroundColor3=fault and palette.error or (active and palette.accent or palette.muted),
-            BackgroundTransparency=(active or fault) and 0 or .10,Position=UDim2.fromOffset(active and 20 or 3,3),
-            Size=UDim2.fromOffset(15,15)},.19,Enum.EasingStyle.Quint)
+            BackgroundTransparency=(active or fault) and 0 or .10,Position=UDim2.fromOffset(active and (entry.travel or 20) or 3,3),
+            Size=entry.dot or UDim2.fromOffset(15,15)},.19,Enum.EasingStyle.Quint)
     end
+    entry.repaint=paint
     paint(false, false)
     return row, info, paint
 end
@@ -719,7 +724,7 @@ local settings = {
 profiles.extraVisuals={
     customSounds=false,hitSound="Bonk",killSound="Vine Boom",deathSound="Bruh",soundVolume="50%",soundScope="Target",
     arcOn=false,arcMode="Оба",arcSpeed="30",arcGravity="12",noRenderFire=false,shareWear="Off",
-    aimFeel="Classic",maceScan="360°",guiStyle="Classic",hudStyle="Classic",shieldMode="Off",petMode="Ground",
+    aimFeel="Classic",maceScan="360°",guiStyle="Aurora",hudStyle="Aurora",shieldMode="Off",petMode="Ground",
     lastHitOn=false,lastHitMode="Удержание",lastHitSeconds="2",noSlowOn=false,
     noSlowWeb="Вкл",noSlowFood="Вкл",autoToolOn=false,toolReturn="Вкл",toolBag="Вкл",
     phoneControls="Авто",phoneDistance="3",
@@ -1894,7 +1899,7 @@ end)
     help.TextWrapped=true
     help.TextTruncate=Enum.TextTruncate.None
     help.Visible=false
-    help.ZIndex=20
+    help.ZIndex=20;profiles.motion.help=help
     local owner
     local function explain(row,text)
         if not text then return end
@@ -1932,18 +1937,22 @@ end)
             ScrollBarImageColor3=palette.muted,ScrollingDirection=Enum.ScrollingDirection.Y})
         local empty=label(scroll,"Нажми ▼ рядом с функцией, чтобы открыть настройки.",13,UDim2.fromOffset(1,0),UDim2.new(1,-4,0,42),palette.muted)
         empty.TextWrapped=true;empty.TextYAlignment=Enum.TextYAlignment.Top
-        motion.inspectors[page]={panel=panel}
+        local inspector={panel=panel,cards=cards,title=panelTitle,scroll=scroll,footer=footer}
+        motion.inspectors[page]=inspector
         local selected=nil
         local function paintSelection()
             for _,card in ipairs(cards) do
-                local active=card==selected
-                motion.tween(card.frame,"selection",{BackgroundTransparency=active and .02 or .88},.15)
+                local active=card==selected and (settings.guiStyle~="Aurora" or motion.drawer==page)
+                if card.bar then card.bar.Visible=active and settings.guiStyle~="Classic" end
+                motion.tween(card.frame,"selection",{BackgroundTransparency=active and .02 or (inspector.rest or .88)},.15)
                 motion.tween(card.plus,"selection",{Rotation=active and 180 or 0,TextColor3=active and palette.accent or palette.muted},.17)
                 card.content.Visible=active
             end
         end
         local function open(card)
-            if selected==card then selected=nil else selected=card end
+            if selected==card and (settings.guiStyle~="Aurora" or motion.drawer==page) then selected=nil else selected=card end
+            inspector.selected=selected
+            if motion.drawerChanged and settings.guiStyle=="Aurora" then motion.drawerChanged(page,selected) end
             paintSelection()
             empty.Visible=selected==nil
             panelTitle.Text=selected and selected.title or "Настройки"
@@ -1955,6 +1964,7 @@ end)
                 motion.tween(selected.content,"detail",{Position=UDim2.fromOffset(0,0)},.18)
             end
         end
+        inspector.open=open;inspector.paint=paintSelection
         local function addOption(content,row,y)
             row.Parent=content;row.Position=UDim2.fromOffset(0,y)
             local h=math.max(35,row.Size.Y.Offset)
@@ -1994,7 +2004,7 @@ end)
                 label(content,"Дополнительных настроек нет.",12,UDim2.fromOffset(1,0),UDim2.new(1,-3,0,28),palette.muted);y=28
             end
             content.Size=UDim2.new(1,-3,0,y)
-            local card={frame=shell,plus=expand,content=content,height=y,title=name}
+            local card={frame=shell,plus=expand,content=content,height=y,title=name,main=main,divider=divider}
             cards[#cards+1]=card
             profiles.lifecycle.connect(expand.Activated,function() open(card) end)
             if not main then
@@ -2241,6 +2251,7 @@ local function openTab(which)
     if utility.hideRoster then utility.hideRoster() end
     if utility.hideAppearance then utility.hideAppearance() end
     local motion=profiles.motion
+    if motion.navigate then motion.navigate(which);return end
     if motion.activeTab==which then return end
     motion.activeTab=which
     local pages={combat=combatPage,visual=visualPage,vm=vmPage,cos=profiles.cosPage,configs=profiles.page}
@@ -2672,7 +2683,7 @@ profiles.lifecycle.connect(launcher.Activated, function() if not utility.layoutE
     glass(hud,12,.04)
     local scale = make("UIScale",hud,{Scale=1})
     local heading=label(hud,"KEY BIND",11,UDim2.fromOffset(10,0),UDim2.new(1,-20,0,28),palette.muted,Enum.Font.GothamMedium)
-    hairline(hud,UDim2.fromOffset(10,28),UDim2.new(1,-20,0,1))
+    local separator=hairline(hud,UDim2.fromOffset(10,28),UDim2.new(1,-20,0,1))
     heading.ZIndex = 5
     local body = make("Frame",hud,{BackgroundTransparency=1,Position=UDim2.fromOffset(10,33),
         Size=UDim2.new(1,-20,1,-37),ZIndex=5})
@@ -2681,7 +2692,8 @@ profiles.lifecycle.connect(launcher.Activated, function() if not utility.layoutE
         if size.X > 0 and size.Y > 0 then
             local desired = ({Tiny=.65,Small=.82,Normal=1,Large=1.2,XL=1.4})[settings.keyBindSize] or 1
             local baseHeight = math.max(32,hud.Size.Y.Offset)
-            scale.Scale = math.min(desired, size.X*.48/220, size.Y*.72/baseHeight)
+            local baseWidth=math.max(1,hud.Size.X.Offset)
+            scale.Scale = math.min(desired, size.X*.48/baseWidth, size.Y*.72/baseHeight)
             local pos = settings.keyBindPosition
             local right = pos:find("right",1,true) ~= nil
             local bottom = pos:find("Bottom",1,true) ~= nil
@@ -2689,7 +2701,7 @@ profiles.lifecycle.connect(launcher.Activated, function() if not utility.layoutE
             local anchorY = bottom and 1 or middle and .5 or 0
             local offsetY = bottom and -12 or middle and 0 or 12
             if pos == "Top right" and watermark.Visible then
-                offsetY=watermark.Position.Y.Offset+28*watermarkScale.Scale+8
+                offsetY=watermark.Position.Y.Offset+watermark.Size.Y.Offset*watermarkScale.Scale+8
                 scale.Scale = math.min(scale.Scale, math.max(0,size.Y-offsetY-12)/baseHeight)
             end
             hud.AnchorPoint = Vector2.new(right and 1 or 0,anchorY)
@@ -2704,6 +2716,7 @@ profiles.lifecycle.connect(launcher.Activated, function() if not utility.layoutE
         if not registry.dirty then return end
         registry.dirty = false
         body:ClearAllChildren()
+        if profiles.renderBinds then profiles.renderBinds(hud,heading,separator,body,registry);return end
         local y = 0
         hud.BackgroundColor3 = profiles.hudPalette.glass
         heading.TextColor3=profiles.hudPalette.muted
@@ -2907,6 +2920,7 @@ end)()
         Position = UDim2.fromOffset(0,0), Size=UDim2.new(1,-49,0,48),
         BackgroundTransparency = 1, Active = true, ZIndex = 9,
     })
+    profiles.motion.drag=dragZone
     local dragInput, dragStart, dragOrigin
 
     local function clampPosition(x, y)
@@ -2957,10 +2971,10 @@ end)()
         profiles.motion.baseScale=math.max(.25,math.min(1,widthLimit/WINDOW_W,heightLimit/WINDOW_H))
         profiles.motion.clear(panelScale,"menuScale")
         panelScale.Scale=profiles.motion.baseScale*(menuOpen and 1 or .96)
-        local hudScale = math.max(0.55, math.min(1, size.X * .42 / 223, size.Y * .13 / 28))
+        local hudScale = math.max(0.55, math.min(1, size.X * .42 / (profiles.ribbonWidth or 223), size.Y * .13 / (profiles.ribbonHeight or 28)))
         launcherScale.Scale, watermarkScale.Scale = hudScale, hudScale
         watermark.Position = UDim2.new(.5,0,0,9)
-        profiles.targetScale.Scale = math.max(0.45, math.min(1, size.X * .42 / 234, size.Y * .17 / 67))
+        profiles.targetScale.Scale = math.max(0.45, math.min(1, size.X * .42 / profiles.targetHud.Size.X.Offset, size.Y * (settings.hudStyle=="Classic" and .17 or .21) / profiles.targetHud.Size.Y.Offset))
             * (settings.hudSize == "Small" and .72 or settings.hudSize == "Large" and 1 or .86)
         profiles.targetHud.Position = UDim2.fromScale(0.5, wide and 0.57 or 0.60)
         if utility.applyMobileLayout then utility.applyMobileLayout() end
@@ -10755,7 +10769,7 @@ if profiles.lifecycle.state ~= "active" then return end
     end
     local swatches={}
     local refreshControls
-        -- Independent, live GUI/HUD styles. Classic restores the original look.
+    -- Five layouts with separate menu and overlay palettes.
     local appearanceOrder={"Classic","Aurora","Glass","Obsidian","Prism"}
     local appearanceStyles={
         Classic={radius=9},
@@ -10834,23 +10848,643 @@ if profiles.lifecycle.state ~= "active" then return end
     end
     local rail=make("Frame",frame,{Name="LucidStyleRail",Position=UDim2.fromOffset(14,50),
         Size=UDim2.new(1,-28,0,2),BorderSizePixel=0,BackgroundColor3=palette.accent,Visible=false})
+    local studio={}
+    do
+        local Mtn=profiles.motion
+        local off,box=UDim2.fromOffset,UDim2.new
+        local white=Color3.new(1,1,1)
+        local F=Enum.Font
+        local center=Enum.TextXAlignment.Center
+        local left,right=Enum.TextXAlignment.Left,Enum.TextXAlignment.Right
+        local function rect(obj,x,y,w,h)
+            obj.Position=off(x,y);obj.Size=off(w,h)
+        end
+        local function tile(parent,name)
+            return make("Frame",parent,{Name=name,BorderSizePixel=0,BackgroundColor3=white})
+        end
+        local function radius(obj,r)
+            local found=false
+            for _,child in ipairs(obj:GetChildren()) do
+                if child:IsA("UICorner") then child.CornerRadius=UDim.new(0,r);found=true end
+            end
+            if not found then round(obj,r) end
+        end
+        local function typeface(gs)
+            return gs=="Obsidian" and F.Code or gs=="Prism" and F.GothamBold or F.GothamMedium
+        end
+        studio.descriptions={{"Две панели","Четыре колонки","Боковое меню","Нижнее меню","Плитки 2×N"},
+            {"Лента","Капсула","Вертикаль","Компактный","Симметрия"}}
+        function studio.mini(parent,i,col)
+            local shapes={
+                {{2,3,24,2,2,7,9,12,13,7,13,12},{2,3,5,16,9,3,4,16,15,3,4,16,21,3,5,16},
+                 {2,3,5,16,9,3,17,5,9,10,17,9},{2,17,24,2,2,3,13,12,17,3,9,12},{2,3,6,7,10,3,6,7,2,12,6,7,10,12,6,7,18,3,8,16}},
+                {{2,5,8,5,12,5,14,5,2,14,24,2},{2,7,24,8},{7,3,14,4,7,9,14,10},
+                 {2,5,24,2,2,10,18,2,2,15,24,2},{2,8,6,6,10,5,8,12,20,8,6,6}}}
+            local parts={}
+            local coords=shapes[col][i]
+            radius(parent,4)
+            for k=1,#coords,4 do
+                local part=tile(parent,"Shape")
+                rect(part,coords[k],coords[k+1],coords[k+2],coords[k+3])
+                radius(part,col==2 and i==2 and 5 or 1)
+                parts[#parts+1]=part
+            end
+            return parts
+        end
+        local pages={combatPage,visualPage,vmPage,profiles.cosPage,profiles.page}
+        local keys={"combat","visual","vm","cos","configs"}
+        local names={"Бой и управление","Оформление мира","Руки и анимация","Косметика","Профили"}
+        local tabs={combatTab,visualTab,vmTab,profiles.cosTab,profiles.tab}
+        local marks={combatMark,visualMark,vmMark,profiles.cosMark,profiles.marker}
+        local unload=frame:FindFirstChild("UnloadButton")
+        local quick=plainButton(frame,"Оформление",off(420,10),off(112,31))
+        studio.quick=quick;quick.ZIndex=10;quick.BackgroundTransparency=.15
+        local navLine=tile(frame,"NavLine")
+        local look=plainButton(vmPage,"",off(0,177),off(170,161))
+        look.Name="HudShowcase";look.BackgroundTransparency=.22;look.Visible=false
+        radius(look,13)
+        studio.showcase=look
+        local caption=label(look,"",11,off(10,6),off(150,21),palette.muted,F.GothamMedium)
+        caption.TextXAlignment=center
+        local emblem=frame:FindFirstChild("Emblem")
+        local function markActive(i,chosen,side)
+            local tab,marker=tabs[i],marks[i]
+            Mtn.clear(tab,"selected");Mtn.clear(marker,"selected")
+            marker.Visible=chosen;marker.BackgroundTransparency=0
+            marker.BackgroundColor3=palette.accent
+            marker.AnchorPoint=Vector2.new(0,0)
+            if side then marker.Position=off(0,6);marker.Size=box(0,3,1,-12)
+            else marker.Position=box(0,8,1,-2);marker.Size=box(1,-16,0,2) end
+            tab.BackgroundColor3=palette.accentDark
+            Mtn.tween(tab,"selected",{BackgroundTransparency=chosen and .23 or 1,
+                TextColor3=chosen and palette.text or palette.muted},.16)
+        end
+        local function navigate(which)
+            local gs=settings.guiStyle
+            local old=Mtn.activeTab
+            local config=which=="configs"
+            local columns=gs=="Aurora" and not config
+            local side=gs=="Glass" and not config
+            local bottom=gs=="Obsidian" and not config
+            local grid=gs=="Prism" and not config
+            Mtn.activeTab=which
+            if not config then studio.lastTab=which end
+            local base=gs=="Classic"
+            look.Visible=columns
+            local header=columns or grid
+            Mtn.help.Visible=false
+            Mtn.help.Size=off(header and 222 or base and 414 or 294,47)
+            Mtn.help.TextTruncate=base and Enum.TextTruncate.None or Enum.TextTruncate.AtEnd
+            Mtn.line.Visible=not side and not bottom
+            Mtn.pageTitle.Visible=not columns and not grid
+            Mtn.pageTitle.Position=side and off(144,58) or bottom and off(421,54) or off(16,101)
+            Mtn.pageTitle.Font=typeface(gs)
+            Mtn.drag.Size=off(header and 352 or base and 697 or 426,48)
+            scopeLabel.Visible=not header
+            quick.Visible=not base
+            quick.TextColor3=palette.accent
+            quick.BackgroundColor3=palette.accentDark
+            rect(quick,header and 357 or 432,10,108,31)
+            if header then
+                rect(utility.layoutSidebar,470,10,78,31);rect(unload,553,10,68,31)
+            elseif side then
+                rect(utility.layoutSidebar,12,352,113,36);rect(unload,12,395,113,36)
+            else
+                rect(utility.layoutSidebar,572,bottom and 406 or 57,80,29)
+                rect(unload,658,bottom and 406 or 57,72,29)
+            end
+            navLine.Visible=side or bottom
+            navLine.BackgroundColor3=palette.line;navLine.BackgroundTransparency=.5
+            if side then rect(navLine,134,64,1,373) else rect(navLine,14,396,718,1) end
+            local normalX,normalW={12,99,186,302,424},{84,84,113,119,103}
+            for i,page in ipairs(pages) do
+                local active=keys[i]==which
+                local tab=tabs[i]
+                if columns and i<5 then rect(tab,12+(i-1)*182,55,176,35)
+                elseif columns then rect(tab,626,10,71,31)
+                elseif side then rect(tab,12,67+(i-1)*47,113,39)
+                elseif grid then rect(tab,13+(i-1)*145,56,139,33)
+                else rect(tab,normalX[i],bottom and 403 or 54,normalW[i],35) end
+                tab.Font=typeface(gs);tab.TextSize=gs=="Obsidian" and 14 or 13
+                markActive(i,active,side)
+                if active then Mtn.pageTitle.Text=names[i] end
+                local view=Mtn.inspectors[page]
+                local x,y,w,h=15,132,310,305
+                if view then
+                    local panel=view.panel
+                    local px,py,pw,ph=339,104,391,333
+                    if columns then
+                        x,y,w,h=12+(i-1)*182,99,176,341
+                        px,py,pw,ph=i<=2 and 375 or 11,97,360,343
+                    elseif side then x,y,w,h=144,89,247,350;px,py,pw,ph=399,64,334,375
+                    elseif bottom then x,y,w,h=421,82,313,302;px,py,pw,ph=12,64,397,320
+                    elseif grid then x,y,w,h=12,104,382,336;px,py,pw,ph=403,104,331,336 end
+                    rect(panel,px,py,pw,ph)
+                    panel.ZIndex=columns and 14 or 1;panel.Active=columns
+                    panel.BackgroundTransparency=columns and 0 or gs=="Classic" and .18 or appearanceStyles[gs].alpha
+                    panel.Visible=columns and Mtn.drawer==page or not columns and active
+                    view.dismiss.Visible=columns
+                    view.title.Size=box(1,columns and -62 or -28,0,32)
+                    view.title.Font=typeface(gs)
+                    view.title.TextSize=bottom and 15 or 17
+                else w,h=715,305 end
+                Mtn.clear(page,"slide")
+                page.Visible=active or (columns and i<5)
+                rect(page,x,y,w,h)
+                if old~=which and active and not columns then
+                    page.Position=off(x+6,y)
+                    Mtn.tween(page,"slide",{Position=off(x,y)},.18)
+                end
+            end
+        end
+        local function dismiss()
+            local prev=Mtn.drawer
+            Mtn.drawer=nil
+            if prev then
+                local info=Mtn.inspectors[prev]
+                info.panel.Visible=false
+                info.paint()
+            end
+        end
+        function Mtn.navigate(which)
+            dismiss()
+            navigate(which)
+        end
+        function Mtn.drawerChanged(page,selected)
+            dismiss()
+            if selected then
+                Mtn.drawer=page
+                for i,p in ipairs(pages) do if p==page then navigate(keys[i]);break end end
+            end
+        end
+        for page,info in pairs(Mtn.inspectors) do
+            local list=page:FindFirstChildOfClass("UIListLayout")
+            if list then list:Destroy() end
+            info.dismiss=plainButton(info.panel,"×",box(1,-41,0,6),off(34,34))
+            info.dismiss.TextSize=21
+            profiles.lifecycle.connect(info.dismiss.Activated,dismiss)
+            info.tint=tile(info.panel,"HeaderTint")
+            info.tint.ZIndex=1
+            info.tint.Size=box(1,0,0,43)
+            for _,c in ipairs(info.cards) do
+                c.details={}
+                for _,r in ipairs(c.content:GetChildren()) do
+                    if r:IsA("GuiObject") then
+                        local data={row=r,h=r.Size.Y.Offset,x=r.Position.X.Offset,w=r.Size.X.Offset,
+                            note=r:IsA("TextLabel"),value=r:FindFirstChild("OptionValue")}
+                        if data.value then
+                            for _,a in ipairs(r:GetChildren()) do
+                                if a:IsA("TextLabel") and a~=data.value then
+                                    if a.Text==">" then data.arrow=a else data.title=a end
+                                end
+                            end
+                            if not data.arrow or not data.title then data.value=nil end
+                        end
+                        c.details[#c.details+1]=data
+                    end
+                end
+                table.sort(c.details,function(a,b)return a.row.Position.Y.Offset<b.row.Position.Y.Offset end)
+                c.bar=tile(c.frame,"SelectedLine")
+                c.bar.BackgroundColor3=palette.accent
+                c.bar.Visible=false
+                c.entry=c.main and profiles.binds.rows[c.main]
+                if c.entry then
+                    local light=tile(c.frame,"ActiveEdge")
+                    light.AnchorPoint=Vector2.new(1,0);light.Position=box(1,-2,0,9)
+                    light.Size=box(0,3,1,-18);light.BackgroundColor3=white
+                    radius(light,2);light.Visible=false;c.entry.light=light
+                end
+                c.head=c.main or c.frame:FindFirstChild("SettingsHeader")
+                if c.head then
+                    for _,labelObj in ipairs(c.head:GetChildren()) do
+                        if labelObj:IsA("TextLabel") then
+                            if not c.nameLabel then c.nameLabel=labelObj else c.subtitle=labelObj end
+                        end
+                    end
+                end
+            end
+        end
+        local function cardLayout(c,gs,w,h)
+            local columns,grid,mono=gs=="Aurora",gs=="Prism",gs=="Obsidian"
+            local compact=columns or grid
+            local base=gs=="Classic"
+            local e=c.entry
+            local pad=base and 5 or 9
+            local b=c.bar
+            b.BackgroundColor3=palette.accent
+            if grid then rect(b,10,0,w-20,3) else rect(b,0,7,3,h-14) end
+            radius(b,2)
+            radius(c.frame,base and 8 or appearanceStyles[gs].radius)
+            c.frame.BackgroundColor3=base and palette.surface or palette.surface:Lerp(palette.accent,compact and .06 or .018)
+            c.divider.Visible=base or mono
+            local row=c.head
+            if not row then return end
+            local rw=compact and w-pad-4 or w-pad-(e and 77 or 34)
+            local rh=compact and h-6 or math.min(45,h-2)
+            rect(row,pad,math.floor((h-rh)/2),rw,rh)
+            local title,sub=c.nameLabel,c.subtitle
+            if title then
+                title.TextSize=compact and 13 or mono and 14 or gs=="Glass" and 13 or 14
+                title.Font=typeface(gs)
+                local tw=compact and w-pad-7 or rw-(e and (base and 53 or 44) or 5)
+                local has=sub and sub.Visible
+                rect(title,1,compact and 1 or 0,tw,compact and 19 or has and (mono and 20 or 24) or rh)
+                if sub then
+                    rect(sub,1,columns and 19 or grid and 22 or mono and 20 or 25,tw,columns and 12 or grid and 14 or mono and 14 or 16)
+                    sub.Font=mono and F.Code or F.Gotham
+                end
+            end
+            local ay=compact and h-31 or math.floor((h-26)/2)
+            rect(c.plus,w-(e and 70 or 30),ay,25,26)
+            c.plus.ZIndex=4
+            c.plus.BackgroundColor3=palette.accentDark
+            c.plus.BackgroundTransparency=compact and .5 or 1
+            if e and e.button then
+                e.button.ZIndex=4;e.keyLabel.ZIndex=3
+                local by=compact and h-30 or mono and 4 or 7
+                rect(e.button,w-39,by,33,mono and 20 or 24)
+                radius(e.button,mono and 2 or grid and 5 or 8)
+                if compact then rect(e.keyLabel,49,h-27,w-122,19)
+                else rect(e.keyLabel,w-43,mono and 23 or 32,40,15) end
+            end
+            if e and e.track then
+                local track,knob=e.track,e.knob
+                local tw,th,dw,dh=38,21,15,15
+                if mono then tw,th,dw,dh=31,14,9,8
+                elseif columns then tw,th,dw,dh=34,18,12,12
+                elseif grid then tw,th,dw,dh=36,18,13,12
+                elseif gs=="Glass" then tw,th,dw,dh=34,20,14,14 end
+                track.AnchorPoint=Vector2.new(0,0)
+                rect(track,compact and 0 or rw-tw-2,compact and rh-th-6 or math.floor((rh-th)/2),tw,th)
+                radius(track,mono and 2 or grid and 5 or 11)
+                radius(knob,mono and 1 or grid and 3 or 8)
+                e.travel=tw-dw-3;e.dot=off(dw,dh)
+                gradient(e.light,gs,palette,true)
+                local shine=e.light:FindFirstChild("LucidIridescence")
+                e.refreshLight=function(on)
+                    e.light.Visible=on and not base
+                    e.title.TextColor3=on and not base and palette.text:Lerp(palette.accent,.49) or palette.text
+                    if shine then
+                        animated[shine]=e.light.Visible and {menu=true,speed=appearanceStyles[gs].speed,angle=70} or nil
+                    end
+                end
+                e.repaint(e.on,e.fault)
+            end
+        end
+        -- Reflow the inspector too. Keep each option's original input handler.
+        local function details(info,gs)
+            local base=gs=="Classic"
+            local mono,grid,glass,aur=gs=="Obsidian",gs=="Prism",gs=="Glass",gs=="Aurora"
+            local header=info.tint
+            header.Visible=not base and not mono
+            header.BackgroundColor3=white;header.BackgroundTransparency=glass and .91 or .85
+            gradient(header,gs,palette,true)
+            info.title.TextXAlignment=glass and center or left
+            info.title.TextColor3=mono and palette.accent or palette.text
+            info.title.ZIndex=3;info.dismiss.ZIndex=4
+            local gap=grid and 9 or mono and 4 or 7
+            for _,card in ipairs(info.cards) do
+                local y=0
+                for _,data in ipairs(card.details) do
+                    local row=data.row
+                    local h=data.h
+                    if data.note then
+                        if not base and row.TextWrapped then
+                            local chars=mono and 49 or aur and 42 or 36
+                            h=math.max(h,math.ceil((utf8.len(row.Text) or #row.Text)/chars)*17+8)
+                        end
+                        row.Position=off(data.x,y);row.Size=box(1,data.w,0,h)
+                        row.TextColor3=palette.muted
+                        row.Font=mono and F.Code or F.Gotham
+                        row.TextSize=mono and 11 or 12
+                    else
+                        local v=data.value
+                        if v then
+                            h=grid and 52 or mono and 32 or glass and 41 or aur and 40 or h
+                            row.BackgroundTransparency=base and 1 or mono and .55 or .14
+                            row.BackgroundColor3=mono and palette.accentDark or palette.glass
+                            radius(row,base and 8 or mono and 2 or grid and 7 or 12)
+                            local title,arrow=data.title,data.arrow
+                            title.Font=typeface(gs);title.TextSize=grid and 11 or 13
+                            title.TextColor3=grid and palette.muted or palette.text
+                            title.Position=off(base and 2 or 10,grid and 4 or 0)
+                            title.Size=grid and box(1,-30,0,18) or box(.47,base and 0 or -12,1,0)
+                            v.Position=grid and off(10,22) or box(.47,0,0,glass and 5 or 0)
+                            v.Size=grid and box(1,-34,0,24) or box(.53,base and -14 or -22,1,glass and -10 or 0)
+                            v.TextXAlignment=grid and left or glass and center or right
+                            v.Font=base and F.Gotham or typeface(gs)
+                            v.TextSize=grid and 14 or 12
+                            v.BackgroundColor3=palette.accentDark
+                            v.BackgroundTransparency=glass and .24 or 1
+                            radius(v,13)
+                            arrow.TextColor3=mono and palette.accent or palette.muted
+                            arrow.Position=box(1,base and -12 or -17,0,0);arrow.Size=box(0,12,1,0)
+                        end
+                        row.Position=off(0,y);row.Size=box(1,-3,0,h)
+                    end
+                    y=y+h+(data.note and 9 or gap)
+                end
+                card.height=y;card.content.Size=box(1,-3,0,y)
+            end
+            info.scroll.CanvasSize=off(0,info.selected and info.selected.height+4 or 42)
+        end
+        local function menu(gs)
+            local changed=studio.gui~=gs
+            if not changed and studio.palette==palette.surface and studio.accent==palette.accent and studio.second==palette.secondary then return end
+            studio.palette,studio.accent,studio.second=palette.surface,palette.accent,palette.secondary
+            if changed then dismiss() end
+            studio.gui=gs
+            local layout=({Classic={305,52,1,1,.88},Aurora={170,63,6,1,.11},Glass={241,52,7,1,.36},
+                Obsidian={307,41,2,1,.78},Prism={184,77,7,2,.10}})[gs]
+            local w,h,gap,n=table.unpack(layout,1,4)
+            Mtn.word.Font=gs=="Obsidian" and F.Code or F.GothamBlack
+            Mtn.word.Text=gs=="Obsidian" and "LUCID" or "lucid."
+            emblem.Rotation=gs=="Obsidian" and 0 or gs=="Glass" and 15 or 45
+            for page,info in pairs(Mtn.inspectors) do
+                details(info,gs)
+                info.rest=layout[5]
+                for i,c in ipairs(info.cards) do
+                    rect(c.frame,(i-1)%n*(w+gap),math.floor((i-1)/n)*(h+gap),w,h)
+                    cardLayout(c,gs,w,h)
+                end
+                local bottom=math.ceil(#info.cards/n)*(h+gap)
+                if info.footer then
+                    rect(info.footer,0,bottom,w*n,32)
+                    info.footer.TextWrapped=gs=="Aurora"
+                    bottom=bottom+33
+                end
+                if page==vmPage and gs=="Aurora" then
+                    look.Position=off(0,bottom+4)
+                    bottom=bottom+166
+                end
+                page.CanvasSize=off(0,bottom+3)
+                if changed then page.CanvasPosition=Vector2.new(0,0) end
+                info.paint()
+            end
+            navigate(Mtn.activeTab or "combat")
+        end
+        -- The ribbon owns geometry as well as values. Updates cannot restore old offsets.
+        local badge=profiles.badge
+        local hp=profiles.hudPalette
+        local band=tile(watermark,"Band")
+        local ribbonAccent=tile(band,"Accent")
+        local metrics={}
+        for i=1,2 do
+            local item=tile(band,"Metric"..i)
+            local tag=label(item,"",9,off(0,0),off(28,16),hp.muted,F.GothamMedium)
+            local val=label(item,"",13,off(0,0),off(55,20),hp.text,F.Code)
+            metrics[i]={item=item,tag=tag,val=val}
+        end
+        local dedicated=tile(band,"Brand")
+        local brand=label(dedicated,"lucid.",17,off(0,0),UDim2.fromScale(1,1),hp.text,F.GothamBlack)
+        brand.TextXAlignment=center
+        local function ribbon(mode)
+            local hs=settings.hudStyle
+            local classic=hs=="Classic"
+            local count=mode=="Logo only" and 0 or mode=="FPS + Ping" and 2 or 1
+            band.Visible=not classic
+            badge.first.Visible=classic
+            badge.second.Visible=classic and count>0
+            markText.Visible=badge.second.Visible
+            local w,h,bx,by,bw,bh=70+(count>0 and (count==2 and 153 or 85) or 0),28,0,0,70,28
+            local aur,glass,mono=hs=="Aurora",hs=="Glass",hs=="Obsidian"
+            if aur then w,h,bx,by,bw,bh=88+count*72,40,5,5,78,30
+            elseif glass then w,h,bx,by,bw,bh=count==0 and 92 or 172,count==0 and 33 or 56,0,0,count==0 and 92 or 172,31
+            elseif mono then w,h,bx,by,bw,bh=69+count*76,24,3,0,63,24
+            elseif not classic then w,h,bx,by,bw,bh=76+count*79,35,count==2 and 79 or 0,0,76,35 end
+            profiles.ribbonWidth,profiles.ribbonHeight=w,h
+            Mtn.clear(watermark,"ribbon")
+            watermark.Size=off(w,h)
+            if classic then return end
+            rect(band,0,0,w,h)
+            band.BackgroundColor3=hp.glass;band.BackgroundTransparency=aur and .06 or glass and .22 or mono and 0 or 1
+            radius(band,aur and 20 or glass and 15 or 2)
+            rect(dedicated,bx,by,bw,bh)
+            dedicated.BackgroundTransparency=(glass or mono) and 1 or 0
+            dedicated.BackgroundColor3=white;radius(dedicated,aur and 15 or 8)
+            gradient(dedicated,hs,hp,false,false)
+            brand.Text=(mono or hs=="Prism") and "LUCID" or "lucid."
+            brand.Font=mono and F.Code or glass and F.GothamMedium or F.GothamBlack
+            brand.TextSize=mono and 14 or glass and 18 or aur and 17 or 15
+            brand.TextColor3=(glass or mono) and hp.accent or readable(hp.accent)
+            ribbonAccent.Visible=mono or glass or aur
+            if mono then rect(ribbonAccent,0,0,3,h)
+            elseif glass then rect(ribbonAccent,14,30,w-28,1)
+            else rect(ribbonAccent,87,9,1,22);ribbonAccent.Visible=count>0 end
+            ribbonAccent.BackgroundColor3=white
+            gradient(ribbonAccent,hs,hp,false,false)
+            for i,rec in ipairs(metrics) do
+                local cell,t,v=rec.item,rec.tag,rec.val
+                cell.Visible=i<=count
+                cell.BackgroundTransparency=(mono or glass or aur) and 1 or .05
+                cell.BackgroundColor3=hp.glass;radius(cell,8)
+                t.TextColor3=hp.muted;v.TextColor3=hp.text
+                t.Font=typeface(hs);t.TextSize=mono and 11 or 10
+                t.TextXAlignment=center;v.TextXAlignment=center;v.TextSize=aur and 15 or 13
+                local x=i-1
+                if aur then
+                    rect(cell,90+72*x,1,68,38);rect(t,0,2,68,13);rect(v,0,14,68,21)
+                elseif glass then
+                    rect(cell,(count==1 and 44 or 3)+83*x,32,82,21)
+                    rect(t,0,0,33,21);rect(v,33,0,49,21)
+                elseif mono then
+                    rect(cell,66+76*x,0,76,24);rect(t,0,0,31,24);rect(v,31,0,45,24)
+                    t.TextColor3=hp.accent
+                else
+                    rect(cell,(i==1 and count==2) and 0 or bx+79,3,76,29)
+                    rect(t,1,0,31,29);rect(v,32,0,43,29)
+                end
+            end
+        end
+        function badge.layout(mode,fps,ping)
+            if studio.mode~=mode then
+                studio.mode=mode;ribbon(mode)
+                if utility.refreshLayout then utility.refreshLayout() end
+            end
+            if settings.hudStyle=="Classic" then return false end
+            for i,rec in ipairs(metrics) do
+                if rec.item.Visible then
+                    local isPing=mode=="Ping" or i==2
+                    local value=mode=="Clock" and os.date("%H:%M") or isPing and (ping and tostring(math.floor(ping+.5)) or "--")
+                        or (fps and tostring(math.floor(fps+.5)) or "--")
+                    profiles.performance.text(rec.tag,mode=="Clock" and "TIME" or isPing and "MS" or "FPS")
+                    profiles.performance.text(rec.val,value)
+                end
+            end
+            return true
+        end
+        local t=profiles.targetHud
+        local portrait,bar=profiles.targetPortrait,profiles.meterFill.Parent
+        local name,health,meta=profiles.targetName,profiles.targetHP,profiles.targetMeta
+        name.Name="Display";health.Name="Health";meta.Name="Range"
+        bar.Name="Meter";profiles.meterFill.Name="Fill";portrait.Name="Avatar"
+        local slash=tile(t,"Accent")
+        local cuts={}
+        for i=1,11 do
+            local line=tile(bar,"Segment");line.ZIndex=3
+            cuts[i]=line
+        end
+        -- Bounds, portrait, name, health, distance, meter, corner and segment count.
+        local shapes={
+            Classic={{234,67},{9,8,43,43},{61,7,163,23},{61,31,90,17},{151,31,73,17},{9,57,216,3},9,1},
+            Aurora={{264,80},{11,12,56,56},{79,7,171,24},{79,49,93,20},{174,49,76,20},{79,36,171,7},28,1},
+            Glass={{177,134},{65,9,47,47},{9,60,159,23},{13,85,83,17},{97,85,67,17},{16,112,145,7},24,1},
+            Obsidian={{262,50},{216,6,38,38},{11,2,123,20},{11,21,111,15},{134,2,73,20},{11,38,196,5},2,12},
+            Prism={{266,88},{202,10,52,52},{14,8,177,22},{14,31,101,28},{117,35,74,20},{14,69,238,8},12,6}
+        }
+        local function target(hs)
+            local d=shapes[hs]
+            t.Size=off(d[1][1],d[1][2])
+            for i,obj in ipairs({portrait,name,health,meta,bar}) do rect(obj,table.unpack(d[i+1])) end
+            local glass,mono,prism=hs=="Glass",hs=="Obsidian",hs=="Prism"
+            name.TextXAlignment=glass and center or left;name.Font=typeface(hs)
+            name.TextSize=mono and 14 or hs=="Aurora" and 16 or 15
+            name.TextColor3=hp.text;meta.TextColor3=hp.muted
+            health.Font=prism and F.GothamBold or F.Code;health.TextSize=prism and 15 or 11
+            radius(portrait,d[7]);radius(bar,mono and 0 or hs=="Classic" and 2 or 4)
+            radius(profiles.meterFill,mono and 0 or hs=="Classic" and 2 or 4)
+            bar.BackgroundColor3=hp.surface
+            slash.Visible=mono or glass or prism
+            if glass then rect(slash,54,0,69,2)
+            elseif mono then rect(slash,0,0,3,50)
+            else rect(slash,0,17,3,35) end
+            slash.BackgroundColor3=white;gradient(slash,hs,hp,false)
+            for i,v in ipairs(cuts) do
+                v.Visible=i<d[8];v.BackgroundColor3=hp.glass
+                v.Position=box(i/d[8],-1,0,0);v.Size=box(0,2,1,0)
+            end
+        end
+        function profiles.renderBinds(hud,heading,separator,body,registry)
+            local hs=settings.hudStyle
+            local base,aur,glass,mono=hs=="Classic",hs=="Aurora",hs=="Glass",hs=="Obsidian"
+            local spec=({Classic={220,33,23,7},Aurora={232,34,30,7},Glass={204,36,32,8},
+                Obsidian={204,24,19,4},Prism={258,34,44,6}})[hs]
+            local w,top,step,pad=table.unpack(spec)
+            local grid=hs=="Prism"
+            local width=grid and 116 or w-20
+            local n=0
+            hud.BackgroundColor3=hp.glass;hud.ClipsDescendants=true
+            rect(heading,10,0,w-20,top-4)
+            heading.TextColor3=(mono or aur) and hp.accent or hp.muted
+            heading.TextXAlignment=glass and center or left
+            heading.Font=typeface(hs);heading.TextSize=mono and 12 or 11
+            separator.Visible=base or glass or mono
+            rect(separator,10,top-5,w-20,1)
+            body.Position=off(10,top);body.Size=box(1,-20,1,-top-pad)
+            for _,e in ipairs(registry.order) do
+                if e.on and e.key then
+                    local row=tile(body,"Hotkey")
+                    local y=grid and math.floor(n/2)*step or n*step
+                    rect(row,grid and n%2*122 or 0,y,width,step-(base and 0 or 3))
+                    row.BackgroundColor3=hp.surface;row.BackgroundTransparency=(base or mono) and 1 or glass and .28 or .08
+                    radius(row,grid and 7 or 12)
+                    local dot=tile(row,"Mark");dot.BackgroundColor3=hp.accent
+                    dot.Visible=base or aur or grid
+                    if base then rect(dot,0,9,4,4) elseif aur then rect(dot,8,10,6,6);radius(dot,3) else rect(dot,0,6,2,28) end
+                    local txt=label(row,e.name,12,off(0,0),off(0,0),hp.text,mono and F.Code or F.Gotham)
+                    local key=label(row,e.key.Name,11,off(0,0),off(0,0),base and hp.muted or hp.accent,F.Code)
+                    key.TextXAlignment=right
+                    if grid then
+                        rect(txt,8,2,width-14,18);rect(key,8,20,width-14,17);key.TextXAlignment=left
+                    elseif mono then
+                        rect(key,0,0,65,16);key.TextXAlignment=left;rect(txt,69,0,width-69,16)
+                    elseif base then
+                        rect(txt,11,0,width-87,23);rect(key,width-74,0,73,23)
+                    else
+                        local indent=aur and 20 or 9
+                        rect(txt,indent,0,width-indent-73,step-3);rect(key,width-71,3,65,step-9)
+                        key.BackgroundColor3=hp.accentDark;key.BackgroundTransparency=.24;radius(key,10)
+                        key.TextXAlignment=center
+                    end
+                    n=n+1
+                end
+            end
+            heading.Text=base and "KEY BIND" or mono and ("KEYS ["..n.."]") or ("Бинды  ·  "..n)
+            hud.Visible=n>0
+            Mtn.tween(hud,"hudSize",{Size=off(w,top+(grid and math.ceil(n/2) or n)*step+pad)},.18)
+        end
+        local function touch(hs)
+            local base=hs=="Classic"
+            for _,button in ipairs({utility.mobileElytra,utility.mobileRocket,utility.mobileWind,utility.mobileAir,
+                utility.mobileAim,utility.mobileTrigger,utility.mobileCamera}) do
+                local state=button:FindFirstChild("State")
+                local edge=button:FindFirstChildOfClass("UIStroke")
+                radius(button,base and (state and 8 or 10) or appearanceStyles[hs].radius)
+                button.Font=base and (state and F.GothamMedium or F.Code) or typeface(hs)
+                if edge then
+                    if not base then edge.ApplyStrokeMode=Enum.ApplyStrokeMode.Border
+                    elseif not state then edge.ApplyStrokeMode=Enum.ApplyStrokeMode.Contextual end
+                    gradient(edge,hs,hp,false,true)
+                end
+                local stripe=button:FindFirstChild("Signal") or tile(button,"Signal")
+                stripe.Visible=not base;stripe.BackgroundColor3=white
+                if hs=="Obsidian" then stripe.Position=off(0,5);stripe.Size=box(0,2,1,-10)
+                else stripe.Position=box(.2,0,1,-5);stripe.Size=box(.6,0,0,2) end
+                gradient(stripe,hs,hp,false)
+            end
+            launchIcon.Font=base and F.GothamBold or typeface(hs)
+            launchIcon.TextColor3=hp.accent
+            local check=root:FindFirstChild("LucidCombatCheck")
+            styleObject(check,hs,hp,false,"surface")
+        end
+        function studio.paint(gs,hs)
+            menu(gs)
+            target(hs);touch(hs)
+            studio.mode=settings.watermarkStyle
+            ribbon(studio.mode)
+            badge.update(studio.mode,badge.fps or 0,badge.ping)
+            profiles.binds.dirty=true
+            if utility.refreshLayout then utility.refreshLayout() end
+        end
+        function studio.sample(parent)
+            local old=parent:FindFirstChild("HUDPreview")
+            if old then old:Destroy() end
+            local sample=tile(parent,"HUDPreview")
+            rect(sample,3,228,311,54);sample.BackgroundTransparency=1
+            local function clone(src,cx,limit)
+                local copy=src:Clone()
+                copy.AnchorPoint=Vector2.new(.5,.5);copy.Position=off(cx,26)
+                local s=copy:FindFirstChildOfClass("UIScale")
+                s.Scale=math.min(limit/copy.Size.X.Offset,52/copy.Size.Y.Offset)
+                copy.Visible=true;copy.Parent=sample
+                return copy
+            end
+            local card=clone(t,228,156)
+            card.Display.Text="LUCID";card.Health.Text="16/20 HP";card.Range.Text="2.7 blk"
+            card.Health.TextColor3=hp.text
+            card.Meter.Fill.Size=UDim2.fromScale(.8,1);card.Meter.Fill.BackgroundColor3=hp.accent
+            for _,child in ipairs(card.Avatar:GetChildren()) do
+                if child:IsA("ViewportFrame") then child:Destroy()
+                elseif child:IsA("TextLabel") then child.Visible=true;child.Text="L" end
+            end
+            local logo=clone(watermark,71,136)
+            caption.Text="Пример HUD  ·  "..settings.hudStyle
+            caption.TextColor3=palette.muted;look.BackgroundColor3=palette.surface
+            for _,part in ipairs({card,logo}) do
+                local previous=look:FindFirstChild(part.Name)
+                if previous then previous:Destroy() end
+                local demo=part:Clone()
+                demo.Position=off(85,part==card and 104 or 50)
+                demo:FindFirstChildOfClass("UIScale").Scale=math.min(146/part.Size.X.Offset,(part==card and 70 or 39)/part.Size.Y.Offset)
+                demo.Parent=look
+            end
+        end
+    end
+
     local function applyAppearance()
         local gs,hs=settings.guiStyle,settings.hudStyle
         local hp=profiles.hudPalette
         styleObject(frame,gs,palette,true,"surface")
         for _,info in pairs(profiles.motion.inspectors) do styleObject(info.panel,gs,palette,true,"surface") end
-        for _,obj in ipairs(frame:GetDescendants()) do
-            if obj:IsA("Frame") and obj.Name:sub(1,5)=="Card:" then styleObject(obj,gs,palette,true,"card") end
-        end
         for _,tab in ipairs({combatTab,visualTab,vmTab,profiles.cosTab,profiles.tab}) do styleObject(tab,gs,palette,true,"corner") end
         for _,marker in ipairs({combatMark,visualMark,vmMark,profiles.cosMark,profiles.marker}) do gradient(marker,gs,palette,true,true) end
         styleObject(frame:FindFirstChild("Friends"),gs,palette,true,"outline")
         styleObject(appearancePanel,gs,palette,true,"outline")
         styleObject(frame:FindFirstChild("Emblem"),gs,palette,true,"accent")
         rail.Visible=gs~="Classic"
-        rail.BackgroundColor3=palette.accent
+        rail.BackgroundColor3=Color3.new(1,1,1)
         rail.Size=UDim2.new(1,-28,0,gs=="Prism" and 3 or 2)
-        gradient(rail,gs,palette,true,true)
+        gradient(rail,gs,palette,true,false)
         local badge=profiles.badge
         styleObject(badge.first,hs,hp,false,"accent")
         styleObject(badge.second,hs,hp,false,"surface")
@@ -10859,7 +11493,7 @@ if profiles.lifecycle.state ~= "active" then return end
         styleObject(root:FindFirstChild("KeyBindHUD"),hs,hp,false,"surface")
         styleObject(launcher,hs,hp,false,"surface")
         gradient(profiles.meterFill,hs,hp,false,true)
-        badge.word.Font=hs=="Obsidian" and Enum.Font.Code or hs=="Glass" and Enum.Font.GothamMedium or Enum.Font.GothamBlack
+        studio.paint(gs,hs)
     end
     local phase,elapsed=0,0
     profiles.lifecycle.connect(RunService.Heartbeat,function(dt)
@@ -11143,6 +11777,7 @@ if profiles.lifecycle.state ~= "active" then return end
     local function control(text, x, y, width, parent)
         local button=plainButton(parent or page,text,UDim2.fromOffset(x,y),UDim2.fromOffset(width,34))
         utility.explain(button,({GUI="Настроить цвета меню.",HUD="Настроить цвета экранных индикаторов.",
+            ["Закрыть"]="Закрыть оформление.",["Оформление GUI / HUD  →"]="Изменить вид меню и HUD.",
             ["Apply colors"]="Применить введённые цвета фона и акцента.",["Use preset"]="Вернуть цвета выбранной темы.",
             ["Slot 1  >"]="Выбрать слот настроек.",Save="Сохранить текущие настройки в выбранный слот.",
             Load="Загрузить настройки выбранного слота.",Reset="Вернуть исходные настройки.",
@@ -11160,12 +11795,13 @@ if profiles.lifecycle.state ~= "active" then return end
     label(appearancePanel,"Оформление",18,UDim2.fromOffset(17,9),UDim2.fromOffset(530,34),palette.text,Enum.Font.GothamBold)
     local dismissAppearance=control("Закрыть",603,9,108,appearancePanel)
     hairline(appearancePanel,UDim2.fromOffset(16,49),UDim2.fromOffset(694,1))
-    local colorPanel=make("Frame",appearancePanel,{Name="Colors",Position=UDim2.fromOffset(14,64),Size=UDim2.fromOffset(320,270),BackgroundTransparency=1})
+    local colorPanel=make("Frame",appearancePanel,{Name="Colors",Position=UDim2.fromOffset(14,57),Size=UDim2.fromOffset(320,284),BackgroundTransparency=1})
     hairline(appearancePanel,UDim2.fromOffset(344,63),UDim2.fromOffset(1,260))
     local styleButtons={}
+    local updateChoices
     for col,key in ipairs({"guiStyle","hudStyle"}) do
         local x=359+(col-1)*180
-        label(appearancePanel,col==1 and "GUI · стиль" or "HUD · стиль",13,UDim2.fromOffset(x,62),UDim2.fromOffset(171,21),palette.text,Enum.Font.GothamBold)
+        label(appearancePanel,col==1 and "GUI · меню" or "HUD · экран",13,UDim2.fromOffset(x,62),UDim2.fromOffset(171,21),palette.text,Enum.Font.GothamBold)
         styleButtons[key]={}
         for i,name in ipairs(appearanceOrder) do
             local spec=appearanceStyles[name]
@@ -11176,15 +11812,15 @@ if profiles.lifecycle.state ~= "active" then return end
             local sample=make("Frame",btn,{Position=UDim2.fromOffset(8,9),Size=UDim2.fromOffset(28,22),BackgroundColor3=palette.accent,BorderSizePixel=0})
             round(sample,spec.radius)
             label(btn,name,13,UDim2.fromOffset(44,2),UDim2.fromOffset(102,18),palette.text,Enum.Font.GothamMedium)
-            label(btn,spec.detail or "Original",10,UDim2.fromOffset(44,20),UDim2.fromOffset(102,15),palette.muted)
+            label(btn,studio.descriptions[col][i],10,UDim2.fromOffset(44,20),UDim2.fromOffset(102,15),palette.muted)
             local selected=label(btn,"✓",13,UDim2.fromOffset(149,0),UDim2.fromOffset(18,40),palette.accent,Enum.Font.GothamBold)
-            styleButtons[key][name]={button=btn,border=border,sample=sample,selected=selected}
+            styleButtons[key][name]={button=btn,border=border,sample=sample,selected=selected,parts=studio.mini(sample,i,col)}
             profiles.lifecycle.connect(btn.Activated,function()
-                settings[key]=name;applyTheme(settings.theme)
+                settings[key]=name;applyAppearance();updateChoices()
             end)
         end
     end
-    local function updateStyleChoices()
+    updateChoices=function()
         for key,choices in pairs(styleButtons) do
             local p=key=="guiStyle" and palette or profiles.hudPalette
             for name,entry in pairs(choices) do
@@ -11193,17 +11829,18 @@ if profiles.lifecycle.state ~= "active" then return end
                 entry.border.Color=active and palette.accent or palette.line
                 entry.border.Transparency=active and .05 or .64
                 entry.selected.Visible=active
-                entry.sample.BackgroundColor3=p.accent
-                gradient(entry.sample,name,p,true,true)
+                entry.sample.BackgroundColor3=p.glass
+                for _,part in ipairs(entry.parts) do part.BackgroundColor3=p.accent end
             end
         end
     end
     local launchAppearance=control("Оформление GUI / HUD  →",3,0,308)
     launchAppearance.TextSize=14
     local currentStyles=label(page,"",11,UDim2.fromOffset(5,37),UDim2.fromOffset(307,24),palette.muted)
-    local oldUpdateStyleChoices=updateStyleChoices
-    updateStyleChoices=function()
-        oldUpdateStyleChoices()
+    local oldUpdateChoices=updateChoices
+    updateChoices=function()
+        oldUpdateChoices()
+        studio.sample(colorPanel)
         currentStyles.Text=settings.guiStyle.."  /  "..settings.hudStyle
     end
     utility.hideAppearance=function()
@@ -11212,11 +11849,17 @@ if profiles.lifecycle.state ~= "active" then return end
         if focused and focused:IsDescendantOf(appearancePanel) then focused:ReleaseFocus(false) end
     end
     profiles.lifecycle.connect(dismissAppearance.Activated,utility.hideAppearance)
-    profiles.lifecycle.connect(launchAppearance.Activated,function()
+    local tryStyle=plainButton(appearancePanel,"Показать меню",UDim2.fromOffset(445,9),UDim2.fromOffset(148,34))
+    tryStyle.BackgroundTransparency=.05;tryStyle.TextColor3=palette.accent
+    profiles.lifecycle.connect(tryStyle.Activated,function() openTab(studio.lastTab or "combat") end)
+    local function showAppearance()
         if utility.hideRoster then utility.hideRoster() end
         appearancePanel.Visible=true
         if refreshControls then refreshControls() end
-    end)
+    end
+    profiles.lifecycle.connect(launchAppearance.Activated,showAppearance)
+    profiles.lifecycle.connect(studio.quick.Activated,showAppearance)
+    profiles.lifecycle.connect(studio.showcase.Activated,showAppearance)
 
     local editingHUD=false
     local function selectedKeys()
@@ -11247,10 +11890,11 @@ if profiles.lifecycle.state ~= "active" then return end
             Position=UDim2.fromOffset(x,130),Size=UDim2.fromOffset(150,33),BackgroundColor3=palette.surface,BorderSizePixel=0})
         round(box,8);return box
     end
-    local backgroundField=colorField("Background",3)
-    local accentField=colorField("Accent",163)
+    local backgroundField=colorField("Фон",3)
+    local accentField=colorField("Акцент",163)
     local applyColors=control("Apply colors",3,171,150,colorPanel)
     local resetColors=control("Use preset",163,171,150,colorPanel)
+    applyColors.Text="Применить";resetColors.Text="Цвета темы"
     local colorStatus=label(colorPanel,"HEX colors · #RRGGBB",11,UDim2.fromOffset(3,207),UDim2.fromOffset(310,19),palette.muted)
     refreshControls=function()
         local themeKey=selectedKeys()
@@ -11268,8 +11912,8 @@ if profiles.lifecycle.state ~= "active" then return end
             button:FindFirstChild("BorderMark").Color=palette.accent
             button:FindFirstChild("PresetColor").BackgroundColor3=rgb(themes[id][1])
         end
-        colorStatus.Text="HEX colors · #RRGGBB";colorStatus.TextColor3=palette.muted
-        updateStyleChoices()
+        colorStatus.Text="Цвета в формате #RRGGBB";colorStatus.TextColor3=palette.muted
+        updateChoices()
     end
     profiles.lifecycle.connect(guiChoice.Activated,function() editingHUD=false;refreshControls() end)
     profiles.lifecycle.connect(hudChoice.Activated,function() editingHUD=true;refreshControls() end)
