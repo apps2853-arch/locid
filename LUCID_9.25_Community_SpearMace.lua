@@ -80,7 +80,7 @@ local old = playerGui:FindFirstChild("DummyTriggerPanel")
 local savedMobileLayout = {}
 local profiles = {cache={}, options={}, switches={}, ranges={}, actions={}}
 
-for _, key in ipairs({"Launcher","Elytra","Wind","Mace","Rocket","Air","Aim","Trigger","F5"}) do
+for _, key in ipairs({"Launcher","Elytra","Wind","Rocket","Air","Aim","Trigger","F5"}) do
     local value = playerGui:GetAttribute("LucidSessionPosition"..key)
     if typeof(value) == "Vector2" then savedMobileLayout[key] = value end
 end
@@ -89,7 +89,7 @@ for i = 1, 3 do
     if type(data) == "string" and #data <= 16384 then profiles.cache[i] = data end
 end
 if old then
-    for _, key in ipairs({"Launcher","Elytra","Wind","Mace","Rocket","Air","Aim","Trigger","F5"}) do
+    for _, key in ipairs({"Launcher","Elytra","Wind","Rocket","Air","Aim","Trigger","F5"}) do
         local value = old:GetAttribute("LucidPosition"..key)
         if typeof(value) == "Vector2" then savedMobileLayout[key] = value end
     end
@@ -180,7 +180,7 @@ gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
     function lifecycle.spawn(fn, ...) queue(task.spawn, fn, ...) end
 
     local function saveSession()
-        for _, key in ipairs({"Launcher","Elytra","Wind","Mace","Rocket","Air","Aim","Trigger","F5"}) do
+        for _, key in ipairs({"Launcher","Elytra","Wind","Rocket","Air","Aim","Trigger","F5"}) do
             playerGui:SetAttribute("LucidSessionPosition"..key, savedMobileLayout[key])
         end
         for i = 1, 3 do
@@ -658,13 +658,6 @@ utility.windHint.TextXAlignment = Enum.TextXAlignment.Center
 utility.windHint.TextStrokeTransparency = 0.3
 utility.windHint.ZIndex = 4
 utility.windHint.Visible = false
-utility.quickMaceButton, utility.quickMaceStatus, utility.paintQuickMace = createSwitch(combatPage, "Mace Swap", "Disabled", 500, 40)
-utility.mobileMace = plainButton(root, "MACE", UDim2.fromScale(.79,.60), UDim2.fromOffset(76,43))
-utility.mobileMace.AnchorPoint = Vector2.new(.5,.5)
-utility.mobileMace.Visible = false
-utility.mobileMace.ZIndex = 4
-glass(utility.mobileMace,10,.04)
-utility.mobileMace.Font=Enum.Font.Code;utility.mobileMace.TextSize=12
 utility.airButton, utility.airStatus, utility.paintAir = createSwitch(combatPage, "AirStuck", "Disabled", 312, 40)
 utility.mobileAir = plainButton(root, "AIR", UDim2.fromScale(.19,.32), UDim2.fromOffset(76,43))
 utility.mobileAir.AnchorPoint = Vector2.new(.5,.5)
@@ -712,13 +705,12 @@ local settings = {
     worldPalette = "Off", paletteStrength = "Soft", jumpDensity = "Normal",
     placeDuration = "Normal", scanColor = "Theme", targetStyle = "Silk", targetSpeed = "Normal", dummyColor = "Theme", watermarkStyle = "FPS + Ping", hudSize = "Normal",
     elytraButtonSize = "Normal", elytraUseKey = "Off", fireworkUseKey = "Off", fireworkItemId = "", windButtonSize = "Normal",
-    menuUseKey = "RightShift", maceUseKey = "Off", airUseKey = "Off", windUseKey = "Off",
+    menuUseKey = "RightShift", airUseKey = "Off", windUseKey = "Off",
     keyBindPosition = "Top right", keyBindSize = "Normal",
     comboEnabled = false, comboMace = false, comboDelay = "0.10", comboAngle = "89", pearlThrowEnabled = false,
     aimRange = "3", triggerRange = "3", auraRange="3", auraAutoJump="On", auraReturnView="On", auraCameraMode="Fixed",
     aspectMode = "Native", aspectWidth = "16", aspectHeight = "9",
-    quickMaceEnabled = false, quickMaceMode = "Manual", elytraMacePrep = "Off",
-    spearMaceSpearSlot = "Auto", spearMaceMaceSlot = "Auto", spearLunge = "Вкл",
+    elytraMacePrep = "Off",
     esp = false, worldParticles = true, worldParticleDensity = "Normal", jumpParticles = false, dummyESP = false, dummyNames = false, placeEffect = true, hand = "Main",
     Main = {x=0,y=0,z=0,size=1,pitch=0,yaw=0,roll=0},
     Offhand = {x=0,y=0,z=0,size=1,pitch=0,yaw=0,roll=0},
@@ -1210,32 +1202,7 @@ end)()
     cycleRow(combatPage,"Время (сек.)","lastHitSeconds",{"1","2","3","4","5","6","7","8","9","10"},0,36,reset)
 end)()
 
-function utility.quickMaceIdleText()
-    if not settings.quickMaceEnabled then return "Disabled" end
-    if settings.quickMaceMode=="SpearMace" then
-        return settings.spearLunge=="Вкл" and "SpearMace · выпад" or "SpearMace · hotbar"
-    end
-    return "Tap MACE / assigned key"
-end
-;(function()
-    local function refresh()
-        if utility.clearQuickMace then utility.clearQuickMace() end
-        utility.quickMaceStatus.Text=utility.quickMaceIdleText()
-    end
-    local slots={"Auto","1","2","3","4","5","6","7","8","9"}
-    cycleRow(combatPage,"Swap input","quickMaceMode",{"Manual","Practice click","SpearMace"},544,30,refresh)
-    cycleRow(combatPage,"Выпад","spearLunge",{"Вкл","Выкл"},0,30,refresh)
-    cycleRow(combatPage,"Spear slot","spearMaceSpearSlot",slots,0,30,refresh)
-    cycleRow(combatPage,"Mace slot","spearMaceMaceSlot",slots,0,30,refresh)
-end)()
 cycleRow(combatPage, "Mace on chest swap", "elytraMacePrep", {"Off","On"}, 578, 30)
-profiles.switches.quickMaceEnabled = utility.paintQuickMace
-profiles.binds.connect(utility.quickMaceButton, function()
-    settings.quickMaceEnabled = not settings.quickMaceEnabled
-    utility.paintQuickMace(settings.quickMaceEnabled, false)
-    if not settings.quickMaceEnabled and utility.clearQuickMace then utility.clearQuickMace() end
-    utility.quickMaceStatus.Text = utility.quickMaceIdleText()
-end)
 
 ;(function()
     local function resizeMobile(key)
@@ -1261,7 +1228,6 @@ end)()
 cycleRow(combatPage, "Elytra button size", "elytraButtonSize", {"Small","Normal","Large"}, 360, 27, utility.resizeMobile)
 utility.shortcutRow(combatPage,"Swap key","elytraUseKey",610,"Equip Elytra",function() return utility.elytraEnabled end)
 utility.shortcutRow(combatPage,"Firework key","fireworkUseKey",640,"Firework",function() return utility.elytraEnabled end)
-utility.shortcutRow(combatPage,"Mace action key","maceUseKey",940,"Mace equip",function() return settings.quickMaceEnabled end)
 utility.shortcutRow(combatPage,"Air action key","airUseKey",970,"Air hold",function() return profiles.binds.rows[utility.airButton].on end)
 cycleRow(combatPage,"Кнопки на экране","phoneControls",{"Авто","Показать","Скрыть"},0,36,function()
     if utility.updateTouchMode then utility.updateTouchMode() end
@@ -1725,7 +1691,6 @@ end)
         ["Auto Totem"]="Подставляет доступный тотем в свободную руку.",
         ["Auto Potion"]="Проверяет эффекты и использует подходящее зелье, если оно есть.",
         ["Elytra Swap"]="Меняет нагрудник на элитры и обратно. Для фейерверка назначь отдельную клавишу.",
-        ["Mace Swap"]="Manual — выбирает булаву и возвращает прежний предмет. SpearMace — выбирает копьё и делает один клик ЛКМ для выпада. Следующее нажатие выбирает булаву.",
         ["Wind Charge"]="Включи модуль, выбери Jump и назначь Wind use key. Клавиша или кнопка WIND запускает прыжок и бросок под ноги. Нужен заряд в хотбаре.",
         ["Pearl + Wind"]="Бросает жемчуг вверх, затем выпускает заряд ветра в том же направлении.",
         ["Pearl Throw"]="По бинду бросает жемчуг туда, куда направлен прицел.",
@@ -1787,11 +1752,6 @@ end)
         ["Firework key"]="Клавиша запуска фейерверка во время полёта.",
         ["Bind held firework"]="Запомнить фейерверк, который ты держишь.",
         ["Mace on chest swap"]="Подготовить булаву после смены нагрудника.",
-        ["Swap input"]="Выбери SpearMace и назначь клавишу действия. Если копьё уже в руке, нажатие выберет булаву.",
-        ["Выпад"]="Один клик после выбора копья. В ручном режиме проверь номер слота копья. Выключи для обычной смены слотов.",
-        ["Spear slot"]="Auto ищет копьё в хотбаре. Если не найдено, выбери его слот 1–9.",
-        ["Mace slot"]="Auto ищет булаву в хотбаре. Если не найдена, выбери её слот 1–9.",
-        ["Mace action key"]="BD назначает клавишу действия. В режиме SpearMace одно нажатие выбирает один из двух слотов.",
         ["Wind button size"]="Размер кнопки WIND на экране.",
         ["Equip mace after combo"]="После серии бросков выбрать булаву.",
         ["Combo delay (s)"]="Минимальный промежуток между бросками в секундах.",
@@ -2053,7 +2013,6 @@ end)
         {"Auto Totem", {}, "Utility; requires the item."},
         {"Auto Potion", {}, "Utility; requires matching potions."},
         {"Elytra Swap", {"Elytra button size", "Swap key", "Firework key", "Bind held firework", "Mace on chest swap"}, "Assign separate BD keys for equipment swap and firework use."},
-        {"Mace Swap", {"Swap input","Выпад","Spear slot","Mace slot","Mace action key"}, "SpearMace swaps two hotbar slots on your action key."},
         {"Wind Charge", {"Wind mode","Wind use key","Wind delay (ms)","Wind button size"}, "Назначь клавишу действия в Wind use key."},
         {"Pearl + Wind", {"Equip mace after combo", "Combo delay (s)", "Upward angle"}, "Throws pearl then Wind Charge along the confirmed first throw direction. Delay is the minimum time between uses; actual slot/cooldown still apply."},
         {"Pearl Throw", {}, "Enable and assign BD. One pearl in your current look direction; no aim adjustment."},
@@ -2673,7 +2632,6 @@ local function setMenu(value)
     utility.mobileElytra.Visible = utility.layoutEditing or (utility.elytraEnabled and not value)
     utility.mobileRocket.Visible = utility.mobileElytra.Visible
     utility.mobileWind.Visible = utility.layoutEditing or (utility.windEnabled and not value)
-    utility.mobileMace.Visible = utility.layoutEditing or (utility.touchMode and settings.quickMaceEnabled and not value)
     profiles.targetHud.Visible = false
     launchIcon.Text = value and "x" or "L"
     utility.updateMenuBlur(value)
@@ -2809,7 +2767,7 @@ end)()
 
 -- === MOBILE LAYOUT / DRAG / RESPONSIVE ===
 ;(function()
-    local controls = {Launcher = launcher, Elytra = utility.mobileElytra, Wind = utility.mobileWind, Mace = utility.mobileMace, Rocket = utility.mobileRocket, Air = utility.mobileAir, Aim = utility.mobileAim, Trigger = utility.mobileTrigger, F5 = utility.mobileCamera}
+    local controls = {Launcher = launcher, Elytra = utility.mobileElytra, Wind = utility.mobileWind, Rocket = utility.mobileRocket, Air = utility.mobileAir, Aim = utility.mobileAim, Trigger = utility.mobileTrigger, F5 = utility.mobileCamera}
     local overlays = {}
     local activeDrag = nil
     for _, button in pairs(controls) do button.AnchorPoint = Vector2.new(.5,.5) end
@@ -2826,7 +2784,6 @@ end)()
             return Vector2.new(x,y+row*52/bounds.Y)
         end
         if key == "Air" then return Vector2.new(.19,.32) end
-        if key == "Mace" then return Vector2.new(wide and .79 or .83, wide and .61 or .57) end
         if key == "Rocket" then return Vector2.new(wide and .66 or .60, wide and .46 or .41) end
         return Vector2.new(wide and .79 or .83, key == "Wind" and (wide and .31 or .25) or (wide and .46 or .41))
     end
@@ -4593,7 +4550,6 @@ if not ok then
     utility.airStatus.Text = "Module error"
     utility.windStatus.Text = "Module error"
     utility.elytraStatus.Text = "Module error"
-    utility.quickMaceStatus.Text = "Module error"
     utility.auraStatus.Text = "Module error"
     warn("[DummyTrigger]", modules)
     return
@@ -6796,7 +6752,7 @@ end)()
     end)
 end)()
 
--- === UTILITIES (Totem / Potion / Elytra / QuickMace / Wind) ===
+-- === UTILITIES (Totem / Potion / Elytra / Wind) ===
 ;(function()
     local UTILITY_STEP = "LucidPracticeUtilities" .. utility.renderSuffix
     local nextTotem, nextPotion = 0, 0
@@ -6896,228 +6852,72 @@ end)()
         return readyReason() == nil
     end
 
-    -- QuickMace
-    ;(function()
-        local function initQuickMace()
-            local restoreSlot = nil
-            local function stackMatches(a, b)
-                if a == nil or b == nil then return a == b end
-                return a.itemId == b.itemId and a.count == b.count and a.durability == b.durability
-                    and a.isCharged == b.isCharged
-            end
-            local function isMace(stack)
-                if type(stack) ~= "table" or not M.Items or type(M.Items) ~= "table" then return false end
-                local ok, info = pcall(function() return M.Items[stack.itemId] end)
-                if not ok or not info then return false end
-                return info.kind == "mace" and type(stack.count) == "number"
-                    and stack.count > 0 and stack.count < math.huge
-                    and (stack.durability == nil or (type(stack.durability) == "number" and stack.durability > 0))
-            end
-            local pendingLunge,focusLost=nil,false
-            local function actionCaption()
-                if settings.quickMaceMode=="SpearMace" then return "S/M" end
-                return restoreSlot and "BACK" or "MACE"
-            end
-            utility.clearQuickMace = function()
-                pendingLunge=nil
-                restoreSlot=nil
-                utility.mobileMace.Text=utility.keyCaption(actionCaption(),settings.maceUseKey)
-            end
-            local function selectSlot(i, expected)
-                M.Inventory.selectSlot_5(i)
-                return M.Inventory.getSelectedSlot_5() == i and stackMatches(M.Inventory.getSelectedStack(), expected)
-            end
-            -- A physical swap input can queue one primary click for the confirmed spear.
-            -- No targeting, added movement, repeat loop or cooldown changes.
-            local function usableStack(stack)
-                return type(stack)=="table" and type(stack.itemId)=="string"
-                    and type(stack.count)=="number" and stack.count>0 and stack.count<math.huge
-                    and (stack.durability==nil or (type(stack.durability)=="number" and stack.durability>0))
-            end
-            local function matchesWeapon(stack,kind)
-                if not usableStack(stack) then return false end
-                local info=type(M.Items)=="table" and M.Items[stack.itemId] or nil
-                local function nameMatches(value)
-                    if type(value)~="string" or #value>100 then return false end
-                    local name=value:lower():gsub("^.-:",""):gsub("[^%w]","")
-                    return name==kind or name:sub(1,#kind)==kind or name:sub(-#kind)==kind
-                        or (kind=="spear" and (value=="копьё" or value=="копье" or value=="Копьё" or value=="Копье"))
-                end
-                if type(info)=="table" then
-                    if info.kind==kind or nameMatches(info.kind) or nameMatches(info.name)
-                        or nameMatches(info.displayName) or nameMatches(info.heldModel) then return true end
-                end
-                return nameMatches(stack.itemId)
-            end
-            local function weaponSlot(slots,current,configured,kind)
-                if configured~="Auto" then
-                    local i=tonumber(configured)
-                    return i and i%1==0 and i>=1 and i<=9 and usableStack(slots[i]) and i or nil
-                end
-                if matchesWeapon(slots[current],kind) then return current end
-                for i=1,9 do
-                    if matchesWeapon(slots[i],kind) then return i end
-                end
-            end
-            local function checkLunge(t)
-                if focusLost or not settings.quickMaceEnabled or settings.quickMaceMode~="SpearMace"
-                    or settings.spearLunge~="Вкл" or menuOpen or utility.layoutEditing or utility.busy
-                    or profiles.binds.pending or UserInputService:GetFocusedTextBox()
-                    or game:GetService("GuiService").MenuIsOpen or M.Inventory.isOpen()
-                    or M.Keybind.isInputBlocked() or M.Movement.isUsingItem() or utility.mouseInputFree()
-                    or M.Camera.isViewDetached() or not M.Physics.isWorldLoaded()
-                    or M.Entities.isLocalSpectating() or M.Entities.isLocalVanished()
-                    or Players.LocalPlayer.Character~=t.character then return "Выпад отменён" end
-                local held=M.Inventory.getSelectedStack()
-                if M.Inventory.getSelectedSlot_5()~=t.slot or not usableStack(held)
-                    or not stackMatches(held,t.stack) then return "Слот изменился" end
-                if UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1)
-                    or (M.Combat and M.Combat.hasPendingSwing and M.Combat.hasPendingSwing()) then
-                    return "Удар уже начат"
-                end
-                if M.PvpArea and not M.PvpArea.canUseWeaponsAt(M.Movement.getPosition()) then
-                    return "Здесь нельзя атаковать"
-                end
-                local now=time()
-                if now>t.deadline then return "Выпад отменён" end
-                if now<t.ready then return nil end
-                if M.Cooldowns and M.Cooldowns.isCoolingDown(t.stack.itemId) then
-                    return "Копьё на перезарядке"
-                end
-                -- Consume before dispatch so a callback or frame can never repeat this input.
-                pendingLunge=nil
-                if UserInputService.MouseEnabled and not utility.touchMode and type(mouse1click)=="function"
-                    and UserInputService.MouseBehavior==Enum.MouseBehavior.LockCenter then
-                    if mouse1click()==false then return "ЛКМ недоступна" end
-                    return "Копьё · ЛКМ"
-                end
-                if type(M.Keybind.pressAction_5)~="function" or M.Keybind.isActionBlocked("attack")
-                    or M.Keybind.isActionDown("attack") then return "Нажми ЛКМ вручную" end
-                if M.Keybind.pressAction_5("attack")==false then return "Нажми ЛКМ вручную" end
-                return "Копьё · запрос удара"
-            end
-            local function cancelLunge()
-                if pendingLunge then
-                    pendingLunge=nil
-                    utility.quickMaceStatus.Text="Выпад отменён"
-                end
-            end
-            profiles.lifecycle.connect(UserInputService.WindowFocusReleased,function()
-                focusLost=true
-                cancelLunge()
-            end)
-            profiles.lifecycle.connect(UserInputService.WindowFocused,function() focusLost=false end)
-            profiles.lifecycle.connect(Players.LocalPlayer.CharacterAdded,cancelLunge)
-            local function spearMaceSelect(slots,current)
-                restoreSlot=nil
-                local spear=weaponSlot(slots,current,settings.spearMaceSpearSlot,"spear")
-                local mace=weaponSlot(slots,current,settings.spearMaceMaceSlot,"mace")
-                if not spear then return "Spear: choose slot 1–9" end
-                if not mace then return "Mace: choose slot 1–9" end
-                if spear==mace then return "Use two different slots" end
-                local destination=current==spear and mace or spear
-                local name=destination==spear and "Spear" or "Mace"
-                local expected=copyStack(slots[destination])
-                if not selectSlot(destination,expected) then return "Selection not confirmed" end
-                if destination==spear and settings.spearLunge=="Вкл" and not focusLost then
-                    local now=time()
-                    pendingLunge={slot=spear,stack=expected,ready=now+.05,deadline=now+.25,
-                        character=Players.LocalPlayer.Character}
-                    return "Копьё · подготовка"
-                end
-                return name.." selected · "..destination
-            end
-            local function quickSelect(mode)
-                if menuOpen or utility.layoutEditing or utility.busy then return "Paused / menu" end
-                -- Manual SpearMace slot selection also works without item metadata.
-                local spearMode=mode=="toggle" and settings.quickMaceMode=="SpearMace"
-                if not spearMode then
-                    local reason=utility.dependency({"Items"})
-                    if reason then return reason end
-                end
-                if type(M.Inventory.selectSlot_5) ~= "function" or type(M.Inventory.getSelectedSlot_5) ~= "function"
-                    or type(M.Inventory.getSelectedStack) ~= "function" then return "Native hotbar unavailable" end
-                if not M.Physics.isWorldLoaded() or M.Camera.isViewDetached() or M.Entities.isLocalSpectating()
-                    or M.Entities.isLocalVanished() or M.Inventory.isOpen() or M.Keybind.isInputBlocked()
-                    or M.Movement.isUsingItem() or UserInputService:GetFocusedTextBox() ~= nil then
-                    return "Selection blocked"
-                end
-                local slots = readSlots()
-                if not slots then return "Hotbar unavailable" end
-                local current = M.Inventory.getSelectedSlot_5()
-                if type(current) ~= "number" or current % 1 ~= 0 or current < 1 or current > 9 then return "Invalid selected slot" end
-                if spearMode then return spearMaceSelect(slots,current) end
-                if restoreSlot and (current ~= restoreSlot.maceSlot or not isMace(slots[current])
-                    or slots[current].itemId ~= restoreSlot.maceId) then restoreSlot = nil end
-                if mode == "return" or (mode == "toggle" and restoreSlot) then
-                    local previous = restoreSlot
-                    restoreSlot = nil
-                    if not previous then return "No previous slot" end
-                    if not stackMatches(slots[previous.slot], previous.stack) then return "Previous slot changed" end
-                    return selectSlot(previous.slot, previous.stack) and "Previous slot selected" or "Return not confirmed"
-                end
-                if isMace(slots[current]) then return "Mace already selected" end
-                for i = 1, 9 do
-                    if isMace(slots[i]) then
-                        local desired = copyStack(slots[i])
-                        local previous = copyStack(slots[current])
-                        if not selectSlot(i, desired) then return "Selection not confirmed" end
-                        restoreSlot = {slot = current, stack = previous, maceSlot = i, maceId = desired.itemId}
-                        return "Mace selected"
-                    end
-                end
-                return "Put mace in hotbar"
-            end
-            utility.quickMaceSelect = function(mode)
-                pendingLunge=nil
-                local ok, result = pcall(quickSelect, mode)
-                if not ok then
-                    restoreSlot = nil
-                    warn("[LUCID Mace Swap]", result)
-                    result = "Selection error / console"
-                end
-                utility.quickMaceStatus.Text = result
-                utility.mobileMace.Text = utility.keyCaption(actionCaption(),settings.maceUseKey)
-                return result
-            end
-            profiles.lifecycle.connect(utility.mobileMace.Activated, function()
-                if settings.quickMaceEnabled then utility.quickMaceSelect("toggle") end
-            end)
-            profiles.binds.shortcuts.maceUseKey.keyCallback = function()
-                if settings.quickMaceEnabled and not menuOpen and not utility.layoutEditing then
-                    utility.quickMaceSelect("toggle")
-                end
-            end
-            local input = profiles.lifecycle.connect(UserInputService.InputBegan, function(event, processed)
-                if pendingLunge and event.UserInputType==Enum.UserInputType.MouseButton1 then cancelLunge() end
-                if processed or not settings.quickMaceEnabled or menuOpen or utility.layoutEditing then return end
-                if event.UserInputType ~= Enum.UserInputType.MouseButton1 or settings.quickMaceMode ~= "Practice click" then return end
-                local ok, target = pcall(function()
-                    if utility.mouseInputFree() then return nil end
-                    local e, _, hit = M.Combat.getTargetedEntity_5(3)
-                    if e and utility.isAttackTarget(e) and typeof(hit) == "Vector3"
-                        and M.Combat.isInItemRange(M.Inventory.getSelectedItemInfo(), hit) then return e end
-                end)
-                if ok and target then utility.quickMaceSelect("equip") end
-            end)
-            local conn = profiles.lifecycle.connect(RunService.RenderStepped, function()
-                if pendingLunge then
-                    local ok,result=pcall(checkLunge,pendingLunge)
-                    if not ok or result then
-                        pendingLunge=nil
-                        utility.quickMaceStatus.Text=ok and result or "Нажми ЛКМ вручную"
-                        if not ok then warn("[LUCID SpearMace]",result) end
-                    end
-                end
-                utility.mobileMace.Visible = utility.layoutEditing or (utility.touchMode and settings.quickMaceEnabled and not menuOpen)
-                if not settings.quickMaceEnabled and settings.elytraMacePrep ~= "On" then restoreSlot = nil end
-                if restoreSlot and M.Inventory.getSelectedSlot_5() ~= restoreSlot.maceSlot then restoreSlot = nil end
-                profiles.performance.text(utility.mobileMace,utility.keyCaption(actionCaption(),settings.maceUseKey))
-            end)
-            profiles.lifecycle.onUnload(function() pendingLunge=nil; input:Disconnect(); conn:Disconnect(); restoreSlot = nil end)
+    -- Shared equipment logic for Elytra Swap and Pearl + Wind.
+    do
+        local restoreSlot
+        local function isMace(stack)
+            if type(stack) ~= "table" or not M.Items or type(M.Items) ~= "table" then return false end
+            local ok, info = pcall(function() return M.Items[stack.itemId] end)
+            if not ok or not info then return false end
+            return info.kind == "mace" and type(stack.count) == "number"
+                and stack.count > 0 and stack.count < math.huge
+                and (stack.durability == nil or (type(stack.durability) == "number" and stack.durability > 0))
         end
-        initQuickMace()
-    end)()
+        local function selectSlot(i, expected)
+            M.Inventory.selectSlot_5(i)
+            return M.Inventory.getSelectedSlot_5() == i and sameStack(M.Inventory.getSelectedStack(), expected)
+        end
+        local function selectEquipment(mode)
+            if menuOpen or utility.layoutEditing or utility.busy then return "Paused / menu" end
+            local reason=utility.dependency({"Items"})
+            if reason then return reason end
+            if type(M.Inventory.selectSlot_5) ~= "function" or type(M.Inventory.getSelectedSlot_5) ~= "function"
+                or type(M.Inventory.getSelectedStack) ~= "function" then return "Native hotbar unavailable" end
+            if not M.Physics.isWorldLoaded() or M.Camera.isViewDetached() or M.Entities.isLocalSpectating()
+                or M.Entities.isLocalVanished() or M.Inventory.isOpen() or M.Keybind.isInputBlocked()
+                or M.Movement.isUsingItem() or UserInputService:GetFocusedTextBox() ~= nil then
+                return "Selection blocked"
+            end
+            local slots = readSlots()
+            if not slots then return "Hotbar unavailable" end
+            local current = M.Inventory.getSelectedSlot_5()
+            if type(current) ~= "number" or current % 1 ~= 0 or current < 1 or current > 9 then return "Invalid selected slot" end
+            if restoreSlot and (current ~= restoreSlot.maceSlot or not isMace(slots[current])
+                or slots[current].itemId ~= restoreSlot.maceId) then restoreSlot = nil end
+            if mode == "return" then
+                local previous = restoreSlot
+                restoreSlot = nil
+                if not previous then return "No previous slot" end
+                if not sameStack(slots[previous.slot], previous.stack) then return "Previous slot changed" end
+                return selectSlot(previous.slot, previous.stack) and "Previous slot selected" or "Return not confirmed"
+            end
+            if isMace(slots[current]) then return "Mace already selected" end
+            for i = 1, 9 do
+                if isMace(slots[i]) then
+                    local desired = copyStack(slots[i])
+                    local previous = copyStack(slots[current])
+                    if not selectSlot(i, desired) then return "Selection not confirmed" end
+                    restoreSlot = {slot = current, stack = previous, maceSlot = i, maceId = desired.itemId}
+                    return "Mace selected"
+                end
+            end
+            return "Put mace in hotbar"
+        end
+        utility.prepareComboEquipment = function(mode)
+            local ok, result = pcall(selectEquipment, mode)
+            if not ok then
+                restoreSlot = nil
+                warn("[LUCID Equipment]", result)
+                return "Selection error / console"
+            end
+            return result
+        end
+        utility.resetComboEquipment = function() restoreSlot = nil end
+        profiles.lifecycle.connect(RunService.RenderStepped, function()
+            if restoreSlot and (settings.elytraMacePrep ~= "On"
+                or M.Inventory.getSelectedSlot_5() ~= restoreSlot.maceSlot) then restoreSlot = nil end
+        end)
+    end
 
     -- Pearl + Wind: one user-initiated native-use sequence.
     ;(function()
@@ -7209,8 +7009,8 @@ end)()
             end
             nextCombo = time() + .35
             local mode = t and t.mode or "combo"
-            if successful and mode == "combo" and settings.comboMace and utility.quickMaceSelect then
-                local result = utility.quickMaceSelect("equip")
+            if successful and mode == "combo" and settings.comboMace and utility.prepareComboEquipment then
+                local result = utility.prepareComboEquipment("equip")
                 text = text .. " / " .. result
             end
             message(active(mode) and text or "Disabled",mode)
@@ -7731,8 +7531,8 @@ end)()
                     if not t.equipArmor then lastChestId = t.worn and t.worn.itemId or nil end
                     local message = t.equipArmor and "Chestplate selected" or "Elytra selected"
                     finishElytra(message)
-                    if settings.elytraMacePrep == "On" and utility.quickMaceSelect then
-                        local result = utility.quickMaceSelect(t.equipArmor and "equip" or "return")
+                    if settings.elytraMacePrep == "On" and utility.prepareComboEquipment then
+                        local result = utility.prepareComboEquipment(t.equipArmor and "equip" or "return")
                         elytraMessage(message .. " / " .. result)
                     end
                 else finishElytra("Equipment swap rejected") end
@@ -10404,11 +10204,13 @@ if profiles.lifecycle.state ~= "active" then return end
             if data.options[key]==nil then data.options[key]=value end
         end
         local removedOptions={"swordSkin","maceSkin","appleSkin","pearlSkin","totemSkin","glintColor","glintSpeed","skinAnchor","keep_skins","autoCombatRange","autoCombatMode","autoCombatReturnView","eatHP",
-            "elytraTargetEnabled","elytraTargetRange","elytraRocketInterval","crystalObsidianSlot","crystalItemSlot","crystalBlastKey"}
+            "elytraTargetEnabled","elytraTargetRange","elytraRocketInterval","crystalObsidianSlot","crystalItemSlot","crystalBlastKey",
+            "quickMaceEnabled","quickMaceMode","maceUseKey","spearMaceSpearSlot","spearMaceMaceSlot","spearLunge"}
         for _,key in ipairs(removedOptions) do data.options[key]=nil end
+        data.positions.Mace=nil
         data.actions.autoCombat=nil;data.actions.eat=nil
         if type(data.binds)=="table" then
-            for _,name in ipairs({"Auto Combat","Auto Eat","Elytra Target","Crystal Aura","Crystal Blast"}) do data.binds[name]=nil end
+            for _,name in ipairs({"Auto Combat","Auto Eat","Elytra Target","Crystal Aura","Crystal Blast","Mace Swap"}) do data.binds[name]=nil end
         end
         if type(data.binds)=="table" and data.binds["Траектория"] then
             data.binds["Траектория перла"]=data.binds["Траектория перла"] or data.binds["Траектория"]
@@ -10419,7 +10221,7 @@ if profiles.lifecycle.state ~= "active" then return end
         if data.options.auraRange==nil then data.options.auraRange=defaults.options.auraRange end
         if data.options.auraAutoJump==nil then data.options.auraAutoJump=defaults.options.auraAutoJump end
         if data.options.auraCameraMode==nil then data.options.auraCameraMode=defaults.options.auraCameraMode end
-        for _,key in ipairs({"hudTheme","guiBackground","guiAccent","hudBackground","hudAccent","auraReturnView","spearMaceSpearSlot","spearMaceMaceSlot","spearLunge"}) do
+        for _,key in ipairs({"hudTheme","guiBackground","guiAccent","hudBackground","hudAccent","auraReturnView"}) do
             if data.options[key]==nil then data.options[key]=defaults.options[key] end
         end
         if data.options.fpsBoost == nil then data.options.fpsBoost = defaults.options.fpsBoost end
@@ -10461,7 +10263,7 @@ if profiles.lifecycle.state ~= "active" then return end
         end
         if data.options.appleBinding ~= "" and data.options.appleBinding == data.options.pearlBinding then return false end
         for k, v in pairs(data.positions) do
-            if (k ~= "Launcher" and k ~= "Elytra" and k ~= "Wind" and k ~= "Mace" and k ~= "Rocket" and k ~= "Air" and k ~= "Aim" and k ~= "Trigger" and k ~= "F5") or type(v) ~= "table"
+            if (k ~= "Launcher" and k ~= "Elytra" and k ~= "Wind" and k ~= "Rocket" and k ~= "Air" and k ~= "Aim" and k ~= "Trigger" and k ~= "F5") or type(v) ~= "table"
                 or not number(v.x, 0, 1) or not number(v.y, 0, 1) then return false end
         end
         for k in pairs(data.actions) do if not profiles.actions[k] then return false end end
@@ -10491,8 +10293,7 @@ if profiles.lifecycle.state ~= "active" then return end
         for k, entry in pairs(profiles.options) do entry.label.Text = tostring(settings[k]) end
         utility.refreshFireworkBinding()
         utility.updateAspect()
-        if utility.clearQuickMace then utility.clearQuickMace() end
-        utility.quickMaceStatus.Text = utility.quickMaceIdleText()
+        utility.resetComboEquipment()
         for _, refresh in pairs(valueLabels) do refresh() end
         for k, paint in pairs(profiles.switches) do paint(settings[k], false) end
         if utility.refreshComboStatus then utility.refreshComboStatus() end
@@ -10503,7 +10304,7 @@ if profiles.lifecycle.state ~= "active" then return end
         paintWatermark(watermarkOn, false); paintHud(hudOn, false)
         watermark.Visible = watermarkOn
         if utility.clearTarget then utility.clearTarget() end
-        for _, key in ipairs({"Launcher", "Elytra", "Wind", "Mace", "Rocket", "Air", "Aim", "Trigger", "F5"}) do
+        for _, key in ipairs({"Launcher", "Elytra", "Wind", "Rocket", "Air", "Aim", "Trigger", "F5"}) do
             local p = data.positions[key]
             savedMobileLayout[key] = p and Vector2.new(p.x, p.y) or nil
             gui:SetAttribute("LucidPosition" .. key, savedMobileLayout[key])
@@ -10534,7 +10335,7 @@ if profiles.lifecycle.state ~= "active" then return end
         if not ok then return nil end
         if type(v) == "table" and v.format == "LUCID98" and type(v.options) == "table" then
             for _, key in ipairs({"aimRange", "triggerRange", "appleSkin", "pearlSkin", "appleBinding", "pearlBinding",
-                "practiceBounds", "aspectMode", "aspectWidth", "aspectHeight", "quickMaceEnabled", "quickMaceMode", "elytraMacePrep", "elytraUseKey", "fireworkUseKey", "fireworkItemId", "keyBindPosition", "keyBindSize", "comboEnabled", "comboMace", "comboDelay", "comboAngle", "pearlThrowEnabled", "menuUseKey", "maceUseKey", "airUseKey", "windUseKey"}) do
+                "practiceBounds", "aspectMode", "aspectWidth", "aspectHeight", "elytraMacePrep", "elytraUseKey", "fireworkUseKey", "fireworkItemId", "keyBindPosition", "keyBindSize", "comboEnabled", "comboMace", "comboDelay", "comboAngle", "pearlThrowEnabled", "menuUseKey", "airUseKey", "windUseKey"}) do
                 if v.options[key] == nil then v.options[key] = defaults.options[key] end
             end
         end
