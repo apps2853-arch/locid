@@ -696,7 +696,7 @@ glass(utility.layoutReset, 7, 0.15)
 -- === SETTINGS ===
 local settings = {
     theme = "Iris", hudTheme = "Iris", guiBackground = "Auto", guiAccent = "Auto", hudBackground = "Auto", hudAccent = "Auto", targetSize = "Normal", fpsBoost = false, performanceLevel = "Balanced", reduceGraphics = "On", friendMarksEnabled = true,
-    hitEffects = false, killEffects = false, hitStyle = "Starburst", killStyle = "Ascension", impactColor = "Theme", impactDensity = "Normal",
+    hitEffects = false, killEffects = false, hitStyle = "Starburst", killStyle = "Ascension", impactColor = "Signature", impactDensity = "Normal",
     butterflies = false, wingColor = "Iris", swarmSize = "Normal",
     footprints = false, printColor = "Cyan", printLife = "Normal",
     constellations = false, starColor = "White", starLines = "Fine",
@@ -1430,9 +1430,9 @@ local hudButton, _, paintHud = createSwitch(visualPage, "Target HUD", "", 224, 2
         row.Name="Option:"..title
         profiles.lifecycle.connect(row.Activated,function() if utility.previewSound then utility.previewSound(kind) end end)
     end
-    cycleRow(visualPage, "Hit style", "hitStyle", {"Starburst","Crosscut","Bubbles"}, 1880, 27)
-    cycleRow(visualPage, "Kill style", "killStyle", {"Ascension","Vortex","Shockwave"}, 1910, 27)
-    cycleRow(visualPage, "Impact color", "impactColor", {"Theme","White","Cyan","Pink","Gold","Rainbow"}, 1940, 27)
+    cycleRow(visualPage, "Hit style", "hitStyle", {"Starburst","Crosscut","Bubbles","Lightning"}, 1880, 27)
+    cycleRow(visualPage, "Kill style", "killStyle", {"Ascension","Vortex","Shockwave","Lotus"}, 1910, 27)
+    cycleRow(visualPage, "Impact color", "impactColor", {"Signature","Theme","White","Cyan","Pink","Gold","Rainbow"}, 1940, 27)
     cycleRow(visualPage, "Impact density", "impactDensity", {"Light","Normal","Dense"}, 1970, 27)
     addVisualSwitch("Jump particles", "jumpParticles", "World space", 255, 38)
     addVisualSwitch("Dummy ESP", "dummyESP", "Visible targets", 296, 38)
@@ -1744,8 +1744,8 @@ end)
         ["Aurora Sky"]="Добавляет северное сияние. Выбери оттенок и яркость.",
         ["Wet Ground"]="Показывает влажные участки и блики на земле.",
         ["World Palette"]="Меняет оттенки мира. Выбери палитру и силу окрашивания.",
-        ["Hit Effects"]="Показывает частицы при подтверждённом попадании.",
-        ["Kill Effects"]="Запускает эффект после подтверждённой гибели цели.",
+        ["Hit Effects"]="Эффект попадания. Цвет и плотность общие для ударов и добиваний.",
+        ["Kill Effects"]="Эффект гибели цели. Цвет и плотность меняются в Hit Effects.",
         ["Jump particles"]="При прыжке под ногами появляются частицы.",
         ["Place Effect"]="Добавляет короткую анимацию после установки блока.",
         ["Target ESP"]="Показывает выбранный визуальный эффект на тренировочной цели.",
@@ -1816,10 +1816,10 @@ end)
         ["Puddle density"]="Количество луж.",
         ["Surface finish"]="Тип блеска мокрой поверхности.",
         ["Palette strength"]="Сила изменения цветов мира.",
-        ["Hit style"]="Стиль частиц при попадании.",
-        ["Impact color"]="Общий цвет эффектов удара и гибели.",
+        ["Hit style"]="Starburst — искры, Crosscut — дуги, Bubbles — мыльные пузыри, Lightning — молнии.",
+        ["Impact color"]="Signature — особая палитра каждого стиля. Theme — цвет меню.",
         ["Impact density"]="Количество частиц эффекта.",
-        ["Kill style"]="Стиль эффекта гибели цели.",
+        ["Kill style"]="Ascension — крылья, Vortex — вихрь, Shockwave — волна, Lotus — цветок.",
         ["Jump density"]="Количество частиц при прыжке.",
         ["Place fade"]="Скорость исчезновения подсветки блока.",
         ["Target style"]="Вид эффекта вокруг цели.",
@@ -10476,165 +10476,264 @@ end)()
 -- === IMPACT EFFECTS ===
 ;(function()
     local folder = make("Folder", workspace, {Name = "LucidImpactEffects"})
-    local debris = game:GetService("Debris")
-    local previous = {}
-    local elapsed = 0
-    local warned = false
-    local block = M.Config.studsPerBlock
-    local rng = Random.new()
-    local effects = {}
-    local function part(color, size, kind, alpha)
-        if #folder:GetChildren() >= 180 then return end
-        return make("Part", folder, {Anchored = true, CanCollide = false, CanTouch = false, CanQuery = false,
-            CastShadow = false, Material = Enum.Material.Neon, Color = color, Shape = kind or Enum.PartType.Block,
-            Size = size * block, Transparency = alpha or .08})
+    -- Local impact renderer. Coordinates below are in blocks relative to one anchor.
+    local elapsed=0
+    local block=M.Config.studsPerBlock
+    local effects={}
+    local pi,sin,cos=math.pi,math.sin,math.cos
+    local O,Y=Vector3.zero,Vector3.yAxis
+    local function sat(x) return math.clamp(x,0,1) end
+    local function ease(t) return 1-(1-sat(t))^3 end
+    local fades={}
+    for i=0,64 do fades[i]=NumberSequence.new(1-i/64) end
+    local function axis(p,d)
+        if d.Magnitude<.00001 then return CFrame.new(p*block) end
+        local x=d.Unit
+        local z=x:Cross(math.abs(x.Y)>.95 and Vector3.xAxis or Y).Unit
+        return CFrame.fromMatrix(p*block,x,z:Cross(x),z)
     end
-    local function animate(p, duration, fn)
-        if not p then return end
-        fn(p, 0)
-        effects[#effects + 1] = {p = p, start = time(), duration = duration, fn = fn}
-        debris:AddItem(p, duration + .2)
-    end
-    local function spark(origin, velocity, color, life, width, gravity)
-        local p = part(color, Vector3.one * width)
-        animate(p, life, function(obj, t)
-            local sec = t * life
-            local pos = origin + (velocity * sec + Vector3.new(0, -gravity * sec * sec / 2, 0)) * block
-            local vel = velocity + Vector3.new(0, -gravity * sec, 0)
-            local length = math.max(width, vel.Magnitude * .035 * (1 - t))
-            obj.CFrame = CFrame.lookAt(pos, pos + (vel.Magnitude > .001 and vel.Unit or Vector3.yAxis))
-            obj.Size = Vector3.new(width * (1 - .8 * t), width * (1 - .8 * t), length) * block
-            obj.Transparency = .08 + .92 * t ^ 2
-        end)
-    end
-    local function glow(origin, color, radius, life)
-        local p = part(color, Vector3.one * .1, Enum.PartType.Ball, 1)
-        if not p then return end
-        p.Position = origin
-        local light = make("PointLight", p, {Color = color, Brightness = 2, Range = radius * block, Shadows = false})
-        animate(p, life, function(_, t) light.Brightness = 2 * (1 - t) ^ 2 end)
-    end
-    local function ring(origin, color, radius, life, n, tilt, delay)
-        for i = 1, n do
-            local angle = i / n * math.pi * 2
-            local p = part(color, Vector3.one * .06)
-            animate(p, life + delay, function(obj, t)
-                local u = math.clamp((t * (life + delay) - delay) / life, 0, 1)
-                local r = .12 + radius * (1 - (1 - u) ^ 3)
-                local radial = tilt:VectorToWorldSpace(Vector3.new(math.cos(angle), 0, math.sin(angle)))
-                local tangent = tilt:VectorToWorldSpace(Vector3.new(-math.sin(angle), 0, math.cos(angle)))
-                local pos = origin + radial * r * block
-                obj.CFrame = CFrame.lookAt(pos, pos + tangent)
-                obj.Size = Vector3.new(.035, .035, math.max(.04, 2 * r * math.pi / n * .94)) * block
-                obj.Transparency = t * (life + delay) < delay and 1 or .12 + .88 * u ^ 1.5
-            end)
+    local function createLine(e)
+        local a,b=make("Attachment",e.root),make("Attachment",e.root)
+        local function layer()
+            return make("Beam",e.root,{Attachment0=a,Attachment1=b,FaceCamera=true,
+                LightEmission=.78,LightInfluence=0,Enabled=false,Segments=8})
         end
+        return {a=a,b=b,core=layer()}
     end
-    local function burst(origin, style, death)
-        local color = utility.visualColor(settings.impactColor)
-        local white = color:Lerp(Color3.new(1,1,1), .8)
-        local dark = color:Lerp(Color3.new(.04,.04,.06), .5)
-        local count = ({Light = 10, Normal = 18, Dense = 28})[settings.impactDensity] or 18
-        local camera = workspace.CurrentCamera
-        local facing = camera and camera.CFrame.Rotation or CFrame.identity
-        glow(origin, color, death and 6 or 3, death and .65 or .2)
-        if not death then
-            if style == "Crosscut" then
-                for j = 1, 2 do
-                    local rot = facing * CFrame.Angles(0, 0, j == 1 and .65 or -.65)
-                    for i = 1, 9 do
-                        local x = (i - 5) / 4
-                        local p = part(i % 3 == 0 and white or color, Vector3.one * .1)
-                        animate(p, .36, function(obj, t)
-                            local u = math.clamp(t * 1.6 - (i - 1) * .06, 0, 1)
-                            local pos = origin + rot:VectorToWorldSpace(Vector3.new(x * .9, .32 * (1 - x * x), 0)) * block
-                            obj.CFrame = CFrame.new(pos) * rot * CFrame.Angles(0, 0, -x * .45)
-                            obj.Size = Vector3.new(.27, .12 * (1 - u) + .015, .035) * block
-                            obj.Transparency = u == 0 and 1 or u ^ 2
-                        end)
+    local function draw(e,t)
+        local R,U,D=e.r,e.u,e.d
+        local floor=-Y*.72
+        local n,style=e.n,e.style
+        local used=0
+        local function stroke(a,b,c,d,w,k,alpha,tint,soft)
+            if alpha<.016 or w<.001 or used>=e.limit then return end
+            used=used+1
+            local l=e.lines[used]
+            if not l then l=createLine(e);e.lines[used]=l end
+            local p,q=c-a,b-d
+            l.a.CFrame=axis(a,p);l.b.CFrame=axis(b,q)
+            local length0,length1=p.Magnitude*block,q.Magnitude*block
+            local function paint(beam,width,fade,color)
+                beam.CurveSize0=length0;beam.CurveSize1=length1
+                beam.Width0=width*block;beam.Width1=width*k*block
+                beam.Transparency=fades[math.floor(sat(fade)*64+.5)]
+                beam.Color=e.colors[color];beam.Enabled=true
+            end
+            paint(l.core,w,alpha,tint)
+            if soft and not e.lite then
+                if not l.haze then l.haze=l.core:Clone();l.haze.Parent=e.root end
+                paint(l.haze,w*3.1,alpha*.16,2)
+            elseif l.haze then l.haze.Enabled=false end
+        end
+        local function ray(a,b,w,f,col,glow)
+            stroke(a,b,a,b,w,.025,f,col,glow)
+        end
+        local function arc(p,x,y,start,sweep,w,k,f,col,glow)
+            local a,b=start,start+sweep
+            local s=4/3*math.tan(sweep/4)
+            local P=p+x*cos(a)+y*sin(a)
+            local Q=p+x*cos(b)+y*sin(b)
+            stroke(P,Q,P+(y*cos(a)-x*sin(a))*s,Q-(y*cos(b)-x*sin(b))*s,w,k,f,col,glow)
+        end
+        local function ring(p,x,y,r,w,f,col)
+            if r<.005 or f<.016 then return end
+            for i=0,2 do arc(p,x*r,y*r,i*pi*2/3,pi*2/3,w,1,f,col,true) end
+        end
+        local function star(p,x,y,r,f)
+            for i=-1,1,2 do
+                ray(p,p+x*(r*i),r*.19,f,1,true)
+                ray(p,p+y*(r*i*.65),r*.13,f,1,true)
+            end
+        end
+        local function spray(center,count,rad,lift,g,life)
+            for i=1,count do
+                local a=i*2.39996+e.seed
+                local q=.5+.5*sin(i*43.1+e.seed)
+                local v=(R*cos(a)+D*sin(a))*(rad*(.58+.42*q))+Y*(lift*(.35+.65*q))
+                local u=sat(t/(life*(.61+q*.39)))
+                local function point(z) return center+v*z-Y*(g*z*z) end
+                ray(point(u),point(math.max(0,u-.12*(1-u*.6))),.024+.022*q,1-u^2,i%3+1)
+            end
+        end
+        if style=="Starburst" then
+            local z=ease(t*1.1)
+            ring(O,R,U,.62*z,.046*(1-z),1-z,2)
+            star(O,U,R,.45*(1-z),1-z)
+            for i=1,n+4 do
+                local a=i*2*pi/(n+4)+e.seed
+                local dir=R*cos(a)+U*sin(a)+D*(sin(7*i)*.42)
+                local dist=(.86+.29*cos(i*2.7))*ease(t)
+                local p=dir*dist-Y*(t*t*.36)
+                ray(p,p-dir*(.55*(1-t)),i%2==0 and .053 or .029,1-t^1.5,1+i%3,true)
+            end
+        elseif style=="Crosscut" then
+            for j=-1,1,2 do
+                local u=sat((t-(j+1)*.075)*1.24)
+                local X=R*.79+U*(j*.61)
+                local Z=U*.79-R*(j*.61)
+                local function at(v) return X*v+Z*(.23*v*v) end
+                local a,b=-1.24+2.42*u^2, -1.24+2.48*ease(u*2.9)
+                local f=sat(14*u)*(1-u^2)
+                for k=0,1 do
+                    local v=Z*(k*.11)
+                    stroke(at(b)+v,at(a)+v,at(b)+v-(X+Z*(.46*b))*((b-a)/3),
+                        at(a)+v+(X+Z*(.46*a))*((b-a)/3),k==0 and .092 or .027,.035,f,k+1,k==0)
+                end
+                star(at(b),X,Z,.18*f,f)
+            end
+            spray(O,n,.95,.66,1.05,1)
+        elseif style=="Bubbles" then
+            for i=1,math.ceil(n*.55) do
+                local a=i*2.4+e.seed
+                local u=sat((t-(i%3)*.06)/(.68+.16*cos(a)))
+                local p=R*(cos(a)*ease(u)*.86)+U*(u*.87+sin(a)*.44*ease(u))+D*(sin(i)*u*.5)
+                local r=(.115+.056*cos(i*7))*ease(u*5)*(1+.55*sat((u-.8)*5))
+                local f=sat((1-u)*5)
+                if f>.01 and r>.01 then
+                    ring(p,R,U,r,.016,.67*f,2)
+                    arc(p,R*r*.76,U*r*.76,1.72,.92,.026,.26,f,1,false)
+                    arc(p,R*r,U*r,4.4,1.6,.02,.22,f,3,false)
+                end
+                if u>.79 then star(p+U*r,R,U,.09*f,f) end
+            end
+        elseif style=="Lightning" then
+            for j=1,math.floor(n*.33)+2 do
+                local a=j*2.4+e.seed
+                local x=R*cos(a)+U*sin(a)
+                local y=R*sin(a)-U*cos(a)
+                local p=O
+                local f=sat(1-t)*(t>.28 and t<.39 and .24 or 1)
+                for i=1,5 do
+                    local z=sin(j*3.6+i*7.9+math.floor(t*5))
+                    local b=x*(i*.21*ease(t*5))+y*(z*.16)+D*(.12*cos(i*j))
+                    stroke(p,b,p,b,.065-i*.008,.56,f,1+(i%2),true)
+                    if i==3 then ray(p,p+y*(.31*z)+x*.19,.027,f,3) end
+                    p=b
+                end
+            end
+            star(O,U,R,.38*(1-t),1-t)
+        elseif style=="Ascension" then
+            local f=sin(pi*ease(t*.74))^.65*sat((1-t)*5)
+            local lift=ease(t*3)
+            local p=Y*(t^2*1.45-.18)
+            for side=-1,1,2 do
+                local x=R*side
+                for i=0,math.ceil(n*.7) do
+                    local u=i/math.ceil(n*.7)
+                    local a=p+x*(.06+u*.44)*lift+Y*(.08+u*.72)
+                    local b=p+x*(1.16+.71*u)*lift+Y*(-.52+2.31*u^1.6+.5*lift)
+                    stroke(a,b,a+x*.52+Y*.32,b-x*(.34+.42*u)-Y*.77,.135*f,.018,f,i%2+1,true)
+                end
+            end
+            ring(p+Y*1.5,R,D-Y*.06,.47*lift,.038,f,1)
+            ray(floor,p+Y*2.48,.18*f,f*.81,1,true)
+            spray(floor,n,.88,3.8,-.25,1.15)
+        elseif style=="Vortex" then
+            local u=ease(t*1.5)
+            local f=sat(t*7)*sat((1-t)*4)
+            for j=1,3 do
+                for i=0,5 do
+                    local function pos(q)
+                        local a=j*2*pi/3+u*5+t*5-q*1.15
+                        local r=(.22+q*.22)*(1-t^.82)
+                        return (R*cos(a)+D*sin(a))*r+Y*(1.58-.4*q+.52*t)
                     end
-                end
-            elseif style == "Bubbles" then
-                for i = 1, count do
-                    local a = rng:NextNumber(0, math.pi * 2)
-                    local r = rng:NextNumber(.15, .85)
-                    local size = rng:NextNumber(.07, .22)
-                    local p = part(i % 3 == 0 and white or color, Vector3.one * size, Enum.PartType.Ball)
-                    animate(p, rng:NextNumber(.45, .85), function(obj, t)
-                        obj.Position = origin + Vector3.new(math.cos(a + t) * r * t, t * 1.25, math.sin(a + t) * r * t) * block
-                        obj.Size = Vector3.one * size * (.6 + math.sin(t * math.pi) * .7) * block
-                        obj.Transparency = .2 + .8 * t ^ 2
-                    end)
-                end
-            else
-                for i = 1, count do
-                    local a = rng:NextNumber(0, math.pi * 2)
-                    local speed = rng:NextNumber(2, 5)
-                    spark(origin, Vector3.new(math.cos(a) * speed, rng:NextNumber(.4, 3.8), math.sin(a) * speed),
-                        i % 3 == 0 and white or color, rng:NextNumber(.24, .48), rng:NextNumber(.025, .065), 9)
+                    local a,b=pos(i),pos(i+1)
+                    stroke(a,b,a+(pos(i+.05)-a)*6.67,b+(pos(i+.95)-b)*6.67,
+                        (.112-i*.016)*f,.85,f,j,true)
                 end
             end
-        elseif style == "Ascension" then
-            local rot = CFrame.Angles(0, 0, math.pi / 2)
-            for i = 1, 3 do
-                local p = part(i == 1 and white or color, Vector3.one * .1, Enum.PartType.Cylinder)
-                animate(p, 1.5, function(obj, t)
-                    local width = (.12 + i * .16) * math.sin(math.pi * t) + .015
-                    local h = .2 + 4.5 * math.sin(math.pi * math.min(t * 1.3, 1))
-                    obj.CFrame = CFrame.new(origin + Vector3.new(0, h / 2 - .6, 0) * block) * rot
-                    obj.Size = Vector3.new(h, width, width) * block
-                    obj.Transparency = math.clamp((i - 1) * .22 + t ^ 2, 0, 1)
-                end)
+            ring(Y*(1.35*t),R,D-Y*.13,.79*(1-t),.045,f,1)
+            star(Y*1.36,U,R,.77*sat(1-math.abs(t-.82)*6),f)
+            spray(floor,n,.54,3.8,.65,1.1)
+        elseif style=="Lotus" then
+            local f=sat(t*8)*sat((1-t)*3)
+            local bloom=ease(t*1.45)
+            local p=floor+Y*(t^3*1.9)
+            local count=e.lite and 6 or 9
+            for i=1,count do
+                local a=i*2*pi/count+t*1.3
+                local out=R*cos(a)+D*sin(a)
+                local side=R*sin(a)-D*cos(a)
+                local tip=p+out*((1.5+.26*cos(i*3))*bloom)+Y*(2.45-bloom*(1+.33*sin(i*3)))
+                for j=-1,1,2 do
+                    local mid=side*(j*.54*bloom)
+                    stroke(p,tip,p+out*(1.03*bloom)+mid,tip-Y*.84+mid,.079,.04,f,j==1 and 2 or 3,true)
+                end
             end
-            ring(origin - Vector3.yAxis * .7 * block, color, 1.7, .85, 20, CFrame.identity, 0)
-            for i = 1, count do
-                spark(origin, Vector3.new(rng:NextNumber(-.9, .9), rng:NextNumber(2, 5), rng:NextNumber(-.9, .9)),
-                    i % 2 == 0 and white or color, rng:NextNumber(.7, 1.35), .045, -.5)
-            end
-        elseif style == "Vortex" then
-            for i = 1, count * 2 do
-                local a = i / count * math.pi * 2
-                local phase = i % 2 * math.pi
-                local p = part(i % 3 == 0 and white or color, Vector3.one * .1)
-                animate(p, 1.45, function(obj, t)
-                    local angle = a + phase + t * math.pi * 4
-                    local r = (1.35 - .95 * t) * math.sin(math.pi * math.min(t + .15, 1))
-                    local pos = origin + Vector3.new(math.cos(angle) * r, -.8 + 2.7 * t + (i % count) / count * .7, math.sin(angle) * r) * block
-                    obj.CFrame = CFrame.lookAt(pos, pos + Vector3.new(-math.sin(angle), .35, math.cos(angle)))
-                    obj.Size = Vector3.new(.06, .06, .36 * (1 - t) + .03) * block
-                    obj.Transparency = .12 + .88 * t ^ 3
-                end)
-            end
+            ring(p,R,D-Y*.07,1.57*bloom,.036,f,2)
+            star(p+Y*(.4+2*t),Y,R,.65*f,f)
+            spray(p,n,1.33,2.1,-.8,1)
         else
-            local floor = origin - Vector3.yAxis * .7 * block
-            ring(floor, white, 2.4, .75, 24, CFrame.identity, 0)
-            ring(floor, color, 3.2, 1.05, 28, CFrame.identity, .13)
-            ring(origin, color, 1.8, .65, 20, facing * CFrame.Angles(math.pi / 2, 0, 0), .04)
-            for i = 1, count do
-                local a = i / count * math.pi * 2
-                spark(floor, Vector3.new(math.cos(a) * 3, rng:NextNumber(.8, 2.8), math.sin(a) * 3),
-                    i % 2 == 0 and dark or color, .7, .07, 8)
+            for i=0,2 do
+                local u=sat((t-i*.113)*1.35)
+                local r=(2.72-i*.51)*ease(u)
+                ring(floor+Y*(.08+i*.13),R,D-Y*.09,r,.103*(1-u),1-u^2,i+1)
             end
+            star(O,R,U,1.47*(1-ease(t*2.7)),1-t)
+            spray(floor,n*2,2.85,2.3,2.45,1)
         end
+        for i=used+1,e.used do
+            local l=e.lines[i];l.core.Enabled=false
+            if l.haze then l.haze.Enabled=false end
+        end
+        e.used=used
     end
-    local render = profiles.performance.visual("impacts",function()
-        if profiles.performance.paused("impacts") then
-            if #effects > 0 then
-                for _, e in ipairs(effects) do e.p:Destroy() end
-                table.clear(effects)
-            end
-            return
+    local function remove(i)
+        local e=table.remove(effects,i)
+        e.root:Destroy()
+    end
+    local signatures={
+        Starburst={173,145,255,113,232,255},Crosscut={255,119,156,255,190,130},
+        Bubbles={112,220,255,188,149,255},Lightning={112,172,255,136,255,255},
+        Ascension={255,230,157,254,150,88},Vortex={170,117,255,98,139,255},
+        Shockwave={75,230,228,77,143,255},Lotus={255,119,191,161,138,255}
+    }
+    local function burst(origin,style,death)
+        local camera=workspace.CurrentCamera
+        if not camera then return end
+        local lite=settings.fpsBoost or utility.touchMode or settings.impactDensity=="Light"
+        local cap=lite and 3 or 5
+        if #effects>=cap then
+            local oldest
+            for i,e in ipairs(effects) do if not e.death then oldest=i;break end end
+            if not oldest and not death then return end
+            remove(oldest or 1)
         end
-        if #effects == 0 then return end
-        local now = time()
-        for i = #effects, 1, -1 do
-            local e = effects[i]
-            local t = (now - e.start) / e.duration
-            if t >= 1 or not e.p.Parent then
-                e.p:Destroy()
-                table.remove(effects, i)
+        local c=utility.visualColor(settings.impactColor)
+        local h,s,v=c:ToHSV()
+        local alt=Color3.fromHSV((h+.103)%1,s,math.max(v,.74))
+        local pair=signatures[style]
+        if settings.impactColor=="Signature" and pair then
+            c=Color3.fromRGB(pair[1],pair[2],pair[3])
+            alt=Color3.fromRGB(pair[4],pair[5],pair[6])
+        end
+        local hot=c:Lerp(Color3.new(1,1,1),.84)
+        local root=make("Part",folder,{Name=style,Anchored=true,CanCollide=false,CanQuery=false,CanTouch=false,
+            CastShadow=false,Transparency=1,Size=Vector3.one*.05,CFrame=CFrame.new(origin)})
+        local cf=camera.CFrame
+        local R=cf.RightVector
+        local d=R:Cross(Y)
+        local duration=({Starburst=.38,Crosscut=.42,Bubbles=.81,Lightning=.34,
+            Ascension=1.44,Vortex=1.22,Shockwave=.95,Lotus=1.56})[style] or 1
+        effects[#effects+1]={root=root,start=time(),style=style,death=death,duration=duration,
+            r=R,u=cf.UpVector,d=d.Magnitude>.01 and d.Unit or -cf.LookVector,
+            n=lite and 6 or settings.impactDensity=="Dense" and 16 or 10,
+            seed=math.random()*pi*2,lite=lite,limit=lite and 30 or 54,used=0,lines={},
+            colors={ColorSequence.new(hot,c),ColorSequence.new(c,alt),ColorSequence.new(alt,hot)}}
+    end
+    local render=profiles.performance.visual("impacts",function()
+        if #effects==0 then return end
+        local now=time()
+        for i=#effects,1,-1 do
+            local e=effects[i]
+            local key=e.death and "killEffects" or "hitEffects"
+            local t=(now-e.start)/e.duration
+            if t>=1 or not e.root.Parent or not settings[key] or profiles.performance.paused(key) then
+                remove(i)
             else
-                e.fn(e.p, math.clamp(t, 0, 1))
+                local ok,err=pcall(draw,e,math.max(0,t))
+                if not ok then remove(i);warn("[LUCID FX]",err) end
             end
         end
     end)
