@@ -1,4 +1,4 @@
--- LUCID / Visual Studio 2. LocalScript, StarterPlayerScripts.
+-- LUCID / Visual Studio 3. LocalScript, StarterPlayerScripts.
 -- Local visuals only. Public client modules are optional, no client requests.
 local Players=game:GetService("Players")
 local player=Players.LocalPlayer
@@ -8,8 +8,8 @@ local Run=game:GetService("RunService")
 local RS=game:GetService("ReplicatedStorage")
 local C,V,U=Color3.fromRGB,Vector3.new,UDim2.fromOffset
 local white=C(242,246,255)
-local colors={C(135,227,206),C(170,154,255),C(255,148,179),C(255,195,111),white,C(107,189,255)}
-local hues={"Мята","Ирис","Роза","Янтарь","Белый","Лёд"}
+local colors={C(110,240,208),C(170,154,255),C(255,148,179),C(255,195,111),white,C(107,189,255),C(197,247,126),C(255,126,96)}
+local hues={"Мята","Ирис","Роза","Янтарь","Белый","Лёд","Лайм","Коралл"}
 local dead,wires,all,order=false,{},{},{}
 local function connect(signal,fn)
     local c=signal:Connect(function(...) if not dead then fn(...) end end)
@@ -45,16 +45,24 @@ for _,name in ipairs({"Crosshair","ChinaHat","Wings","Footprints","HandGlow","En
     end
 end
 if closing then task.wait() end
+local function density()
+    local ui=all.GUIStyles
+    return ui and ui.opt.enabled and ui.opt.density or 1
+end
 local function fit()
     local camera=workspace.CurrentCamera
     local size=camera and camera.ViewportSize
-    if typeof(size)~="Vector2" then return Input.TouchEnabled and .8 or 1 end
-    return math.clamp(math.min(size.Y/540,size.X/500),.68,1)
+    if typeof(size)~="Vector2" then return density()*(Input.TouchEnabled and .8 or 1) end
+    return math.clamp(math.min(size.Y/525,size.X/475)*density(),.63,1.15)
 end
 local screen=make("ScreenGui",pg,{Name="LucidVisualV2",ResetOnSpawn=false,DisplayOrder=48,ZIndexBehavior=Enum.ZIndexBehavior.Sibling})
 local signal=make("BindableEvent",screen,{Name="Stop"})
 local sight=make("ScreenGui",pg,{Name="LucidReticleV2",ResetOnSpawn=false,IgnoreGuiInset=true,DisplayOrder=24})
+local surfaces=setmetatable({},{__mode="k"})
+local surfaceColor=C(20,28,44)
 local function skin(frame)
+    surfaces[frame]=true
+    frame.BackgroundColor3=surfaceColor
     round(frame,13)
     make("UIStroke",frame,{Color=C(133,163,205),Transparency=.64,Thickness=1})
     make("UIGradient",frame,{Color=ColorSequence.new(white,C(186,200,235)),Rotation=75})
@@ -202,18 +210,40 @@ local themes={
     Paper={C(232,238,244),C(205,216,230),C(26,35,47)},Mist={C(26,44,55),C(40,67,80),white},
     Retro={C(42,31,29),C(76,51,42),C(255,227,180)}
 }
-local launch=button(screen,"LUCID   /   2",U(12,68),U(103,36))
+local launch=button(screen,"  LUCID   03",U(12,68),U(108,37))
+local jewel=make("Frame",launch,{Size=U(8,8),Position=U(11,14),Rotation=45,BorderSizePixel=0});round(jewel,2)
+local launchRim=make("UIStroke",launch,{ApplyStrokeMode=Enum.ApplyStrokeMode.Border,Transparency=.56})
+local groupOf={Crosshair=2,Keystrokes=2,DynamicIsland=2,TargetHUD=2,PotionHUD=2,
+    ChinaHat=3,Wings=3,Footprints=3,HandGlow=3,EnchantGlint=3,DamageIndicators=3,CustomTotem=3,
+    GUIStyles=4,CustomFont=4}
+local initials={Crosshair="CH",Keystrokes="KS",DynamicIsland="DI",TargetHUD="TG",PotionHUD="FX",
+    ChinaHat="HT",Wings="WG",Footprints="FT",HandGlow="HG",EnchantGlint="GL",DamageIndicators="DM",
+    CustomTotem="TT",GUIStyles="UI",CustomFont="Aa"}
+local defaultColors={ChinaHat=2,Wings=6,HandGlow=4,Footprints=6,EnchantGlint=2,DamageIndicators=8,CustomTotem=4,PotionHUD=2}
+local function paint(id)
+    local f=all[id]
+    local ui=all.GUIStyles
+    if ui and ui.opt.enabled and ui.opt.sync and id~="GUIStyles" then return colors[ui.opt.color] end
+    return colors[f and f.opt.color or 1]
+end
 launch.ZIndex=12
 local panel=make("Frame",screen,{Name="Settings",AnchorPoint=Vector2.new(0,.5),Position=UDim2.new(0,10,.5,0),
     Size=UDim2.new(.94,0,.92,0),BorderSizePixel=0,ZIndex=40,Visible=false})
-make("UISizeConstraint",panel,{MaxSize=Vector2.new(340,418)})
+make("UISizeConstraint",panel,{MaxSize=Vector2.new(366,463)})
 skin(panel)
+local flare=make("Frame",panel,{Position=U(19,0),Size=UDim2.new(1,-38,0,2),BorderSizePixel=0,BackgroundColor3=white})
+local gloss=make("UIGradient",flare,{Transparency=NumberSequence.new({NumberSequenceKeypoint.new(0,1),NumberSequenceKeypoint.new(.45,0),NumberSequenceKeypoint.new(1,1)})})
+local tabs=make("Frame",panel,{Position=U(12,68),Size=UDim2.new(1,-24,0,35),BackgroundTransparency=1})
+local categories,selected={},1
+for i,name in ipairs({"Все","HUD","Эффекты","Стиль"}) do
+    categories[i]=button(tabs,name,UDim2.new((i-1)/4,1,0,0),UDim2.new(.25,-4,1,0))
+end
 local heading=label(panel,"LUCID",16,U(16,6),UDim2.new(1,-116,0,36))
 heading.TextXAlignment=Enum.TextXAlignment.Left
 local back=button(panel,"‹",UDim2.new(1,-110,0,7),U(32,33))
 local fold=button(panel,"−",UDim2.new(1,-74,0,7),U(32,33))
 local exit=button(panel,"×",UDim2.new(1,-38,0,7),U(32,33))
-local info=label(panel,"",11,U(16,41),UDim2.new(1,-28,0,24))
+local info=label(panel,"",12,U(16,41),UDim2.new(1,-28,0,24))
 info.TextXAlignment=Enum.TextXAlignment.Left
 local function page()
     local s=make("ScrollingFrame",panel,{Size=UDim2.new(1,-22,1,-80),Position=U(12,68),CanvasSize=UDim2.new(),
@@ -222,11 +252,21 @@ local function page()
     return s
 end
 local index=page()
+index.Position=U(12,112);index.Size=UDim2.new(1,-22,1,-124)
+local demo=button(index,"Предпросмотр HUD    ›",U(0,0),UDim2.new(1,-5,0,40))
+demo.LayoutOrder=-1
 local current
+local enter=0
+local function filter(i)
+    selected=i;demo.Visible=i<=2
+    for _,f in ipairs(order)do f.row.Visible=i==1 or groupOf[f.id]==i end
+    index.CanvasPosition=Vector2.new(0,0)
+end
 local function show(m)
     if current then current.page.Visible=false end
+    tabs.Visible=not m;enter=1
     current=m;index.Visible=not m;back.Visible=m~=nil
-    heading.Text=m and m.title or "LUCID   /   VISUALS"
+    heading.Text=m and m.title or "LUCID    /    03"
     if m then m.page.Visible=true end
     info.Text=m and m.note or "14 функций   •   Настройки"
 end
@@ -235,40 +275,101 @@ connect(back.Activated,function()show(nil)end)
 connect(fold.Activated,function()panel.Visible=false;launch.Visible=true end)
 connect(Input.InputBegan,function(i,g)
     if not g and i.KeyCode==Enum.KeyCode.RightShift and not Input:GetFocusedTextBox() then
-        panel.Visible=not panel.Visible;launch.Visible=not panel.Visible
+        enter=1;panel.Visible=not panel.Visible;launch.Visible=not panel.Visible
     end
 end)
 local function style()
     local m=all.GUIStyles
     local theme=themes[m and m.opt.enabled and m.opt.style or "Obsidian"]
     local tint=m and m.opt.enabled and colors[m.opt.color] or colors[1]
+    surfaceColor=theme[1]==themes.Paper[1] and C(48,59,78) or theme[1]
+    for o in pairs(surfaces)do
+        if o.Parent then o.BackgroundColor3=surfaceColor else surfaces[o]=nil end
+    end
     panel.BackgroundColor3=theme[1];panel.BackgroundTransparency=m and m.opt.enabled and m.opt.opacity or 0
+    jewel.BackgroundColor3=tint;launchRim.Color=tint
+    gloss.Color=ColorSequence.new(tint,colors[2])
     launch.BackgroundColor3=theme[1];launch.TextColor3=tint:Lerp(theme[3],.45)
     for _,o in ipairs(panel:GetDescendants()) do
         if o:IsA("TextButton") then o.BackgroundColor3=theme[2];o.TextColor3=theme[3]
         elseif o:IsA("TextLabel") then o.TextColor3=theme[3] end
     end
+    local ink=C(17,25,37)
+    for i,b in ipairs(categories) do
+        b.BackgroundColor3=i==selected and tint or theme[2]
+        b.TextColor3=i==selected and ink or theme[3]
+    end
+    info.TextColor3=theme[3]:Lerp(theme[1],.24)
+    demo.BackgroundColor3=theme[2]:Lerp(tint,.14)
+    demo.TextColor3=theme[3]
     for _,f in ipairs(order) do
-        f.power.Text=f.opt.enabled and "ВКЛ" or "ВЫКЛ"
-        f.power.BackgroundColor3=f.opt.enabled and tint or theme[2]
-        f.power.TextColor3=f.opt.enabled and C(20,26,38) or theme[3]
+        local on=f.opt.enabled
+        local hue=paint(f.id)
+        f.entry.BackgroundColor3=theme[2]:Lerp(hue,on and .065 or 0)
+        f.caption.TextColor3=on and theme[3] or theme[3]:Lerp(theme[2],.42)
+        f.badge.BackgroundColor3=theme[2]:Lerp(hue,on and .22 or .06)
+        f.badge.TextColor3=theme[3]==white and hue or theme[3]
+        f.power.BackgroundColor3=theme[2]
+        f.track.BackgroundColor3=on and hue or theme[3]:Lerp(theme[2],.76)
+        f.knob.BackgroundColor3=on and ink or theme[3]
+        f.click=on and 1 or 0
+        if not panel.Visible then
+            f.slide=f.click;f.knob.Position=U(3+18*f.slide,3)
+        end
+        if f.chip then f.chip.BackgroundColor3=hue end
+        if f.switch then
+            f.switch.Text=on and "Выключить" or "Включить"
+            f.switch.BackgroundColor3=on and theme[2] or hue
+            f.switch.TextColor3=on and theme[3] or ink
+        end
+    end
+end
+for i,b in ipairs(categories)do connect(b.Activated,function()filter(i);style();enter=.5 end)end
+local function animateMenu(dt)
+    if not panel.Visible then return end
+    if enter>0 then
+        enter=math.max(0,enter-dt*6)
+        panel.Position=UDim2.new(0,10-9*enter^2,.5,0)
+    end
+    for _,f in ipairs(order)do
+        if f.slide~=f.click then
+            f.slide+=(f.click-f.slide)*math.min(1,dt*21)
+            if math.abs(f.slide-f.click)<.015 then f.slide=f.click end
+            f.knob.Position=U(3+18*f.slide,3)
+        end
     end
 end
 local function install(id,title,group,fn)
     local panelPage=page()
-    local row=make("Frame",index,{BackgroundTransparency=1,Size=UDim2.new(1,-5,0,40),LayoutOrder=#order+1})
-    local entry=button(row,title, U(0,0),UDim2.new(1,-72,1,0))
-    local power=button(row,"ВКЛ",UDim2.new(1,-66,0,0),U(66,40))
-    local opt={enabled=true,color=1}
-    local m={id=id,title=title,opt=opt,page=panelPage,power=power,entry=entry,note=group}
+    local row=make("Frame",index,{BackgroundTransparency=1,Size=UDim2.new(1,-5,0,48),LayoutOrder=#order+1})
+    local entry=button(row,"",U(0,0),UDim2.new(1,-68,1,0))
+    local badge=label(entry,initials[id],11,U(8,8),U(32,32))
+    badge.BackgroundTransparency=0;badge.BorderSizePixel=0;round(badge,8)
+    local caption=label(entry,title,14,U(49,0),UDim2.new(1,-72,1,0));caption.TextXAlignment=Enum.TextXAlignment.Left
+    label(entry,"›",18,UDim2.new(1,-23,0,0),U(20,48))
+    local power=button(row,"",UDim2.new(1,-63,0,0),U(63,48))
+    local track=make("Frame",power,{Position=U(11,13),Size=U(40,22),BorderSizePixel=0});round(track,12)
+    local knob=make("Frame",track,{Position=U(21,3),Size=U(16,16),BorderSizePixel=0});round(knob,9)
+    local opt={enabled=true,color=defaultColors[id] or 1}
+    local m={id=id,title=title,opt=opt,page=panelPage,power=power,entry=entry,note=group,
+        row=row,badge=badge,caption=caption,track=track,knob=knob,slide=1,click=1}
     order[#order+1]=m;all[id]=m
     local hud=make("Frame",id=="Crosshair" and sight or screen,{Name=id,BackgroundTransparency=1,Size=UDim2.fromScale(1,1)})
     m.hud=hud
-    local function accent()return colors[opt.color] end
+    local function accent()return paint(id) end
     local count=0
     local function change()
         hud.Visible=opt.enabled
         if m.change then m.change() end
+        if id=="GUIStyles" then
+            for _,f in ipairs(order) do
+                if f.id~=id and f.id~="CustomFont" and f.lastColor~=paint(f.id) then
+                    if f.change then f.change() end
+                    f.lastColor=paint(f.id)
+                end
+            end
+        end
+        m.lastColor=paint(id)
         style()
     end
     local function toggle()m.error=nil;opt.enabled=not opt.enabled;change()end
@@ -281,21 +382,32 @@ local function install(id,title,group,fn)
         local left=button(r,"‹",UDim2.new(.39,0,0,0),U(32,40))
         local right=button(r,"›",UDim2.new(1,-32,0,0),U(32,40))
         local value=button(r,"",UDim2.new(.39,35,0,0),UDim2.new(.61,-70,1,0))
+        if key=="color" then
+            m.chip=make("Frame",r,{Position=UDim2.new(.39,-24,0,13),Size=U(14,14),BorderSizePixel=0})
+            round(m.chip,7)
+        end
         local function update(d)
             i=(i-1+d)%#values+1;opt[key]=values[i]
             value.Text=tostring(names and names[i] or values[i])
-            if d~=0 then change() end
+            if d~=0 then
+                if key=="color" and id~="GUIStyles" and all.GUIStyles and all.GUIStyles.opt.sync then
+                    if all.GUIStyles.unsync then all.GUIStyles.unsync() end
+                end
+                change()
+            end
         end
+        if key=="sync" then m.unsync=function()if opt.sync then update(1)end end end
         connect(left.Activated,function()update(-1)end);connect(right.Activated,function()update(1)end)
         connect(value.Activated,function()update(1)end);update(0)
     end
     local function action(text,cb)
+        if text=="Предпросмотр" then m.demo=cb end
         count+=1;local b=button(panelPage,text,U(0,0),UDim2.new(1,-5,0,38));b.LayoutOrder=count
-        connect(b.Activated,cb)
+        connect(b.Activated,cb);return b
     end
-    option("color","Цвет",{1,2,3,4,5,6},1,hues)
+    if id~="CustomFont" then option("color","Цвет",{1,2,3,4,5,6,7,8},opt.color,hues) end
     fn(m,opt,hud,accent,option,action)
-    action("Включить / выключить",toggle)
+    m.switch=action("Включить / выключить",toggle);m.lastColor=paint(id)
     if m.change then m.change() end
 end
 
@@ -306,17 +418,28 @@ option("size","Размер",{7,11,15,21,29},15)
 option("gap","Разрыв",{0,3,5,8,12},5)
 option("thick","Толщина",{1,2,3,4},2)
 option("dynamic","Движение",{false,true},true,{"Статично","Динамика"})
+option("outline","Контур",{true,false},true,{"Тёмный","Нет"})
 local center=make("Frame",hud,{AnchorPoint=Vector2.new(.5,.5),Position=UDim2.fromScale(.5,.5),Size=U(0,0),BackgroundTransparency=1})
 local lines={}
 for i=1,8 do lines[i]=make("Frame",center,{AnchorPoint=Vector2.new(.5,.5),BorderSizePixel=0}) end
 local ring=make("Frame",center,{AnchorPoint=Vector2.new(.5,.5),BackgroundTransparency=1})
 round(ring,100);local stroke=make("UIStroke",ring,{Thickness=2,Color=accent()})
 local dot=make("Frame",center,{AnchorPoint=Vector2.new(.5,.5),Size=U(3,3),BorderSizePixel=0});round(dot,10)
+local edges={}
+for _,node in ipairs(lines) do
+    edges[#edges+1]=make("UIStroke",node,{Color=C(9,14,23),Transparency=.23,Thickness=1})
+end
+edges[#edges+1]=make("UIStroke",dot,{Color=C(9,14,23),Transparency=.2,Thickness=1})
+local ringBack=make("Frame",center,{AnchorPoint=Vector2.new(.5,.5),BackgroundTransparency=1})
+round(ringBack,100)
+local backStroke=make("UIStroke",ringBack,{Thickness=4,Color=C(9,14,23),Transparency=.24})
+ring.ZIndex=2;dot.ZIndex=3
 local spread=0
 local function draw()
     for _,o in ipairs(lines) do o.Visible=false;o.BackgroundColor3=accent() end
     local l,g,t=opt.size,opt.gap+spread,opt.thick
     ring.Visible=opt.shape=="Circle";ring.Size=U(2*(l+g),2*(l+g));stroke.Color=accent();stroke.Thickness=t
+    ringBack.Visible=ring.Visible and opt.outline;ringBack.Size=ring.Size;backStroke.Thickness=t+2
     dot.BackgroundColor3=accent();dot.Size=U(t+2,t+2);dot.Visible=opt.shape~="Corners"
     if opt.shape=="Cross" or opt.shape=="Diamond" then
         for i=1,4 do
@@ -334,7 +457,9 @@ local function draw()
         end
     end
 end
-onChange=function()hideNative("Crosshair",opt.enabled);if not opt.dynamic then spread=0 end;draw()end
+onChange=function()
+    for _,edge in ipairs(edges) do edge.Enabled=opt.outline end
+    hideNative("Crosshair",opt.enabled);if not opt.dynamic then spread=0 end;draw()end
 onTick=function(dt)
     if not opt.dynamic then return end
     local r=root();local v=read("move","getVelocity");local speed=v and v.Magnitude*30 or r and r.AssemblyLinearVelocity.Magnitude or 0
@@ -351,38 +476,54 @@ local onChange,onStop,onTick
 option("style","Форма",{"Cone","Halo","Crown"},"Cone",{"Конус","Нимб","Корона"})
 option("radius","Размер",{1.65,2.1,2.6,3.1},2.1)
 option("speed","Вращение",{0,.5,1,2},1)
-local folder,parts,t=nil,{},0
-local function clear()if folder then folder:Destroy();folder=nil end;table.clear(parts)end
-onStop=clear
-onChange=function()clear()end
+local folder,parts,frames,offsets,t=nil,{},{},{},0
+local function clear()
+    if folder then folder:Destroy();folder=nil end
+    table.clear(parts);table.clear(frames);table.clear(offsets)
+end
+onStop=clear;onChange=clear
+local function build()
+    folder=make("Folder",workspace,{Name="LucidHat"})
+    local n=Input.TouchEnabled and 18 or 28
+    local function point(i,r,y)
+        local a=i*math.pi*2/n
+        return V(math.cos(a)*r,y,math.sin(a)*r)
+    end
+    local function edge(a,b,width,tint,alpha)
+        local p=localPart(folder,V(width,width,(a-b).Magnitude),tint)
+        p.Transparency=alpha
+        parts[#parts+1]=p;offsets[#offsets+1]=CFrame.lookAt((a+b)/2,b)
+    end
+    local r=opt.radius
+    for i=1,n do
+        local v=i%2==0 and 1 or 0
+        local tint=accent():Lerp(white,.24+.23*math.cos(i*math.pi*4/n))
+        local a,b=point(i,r,0),point(i+1,r,0)
+        if opt.style=="Crown" then
+            edge(a,b,.07,tint,.05)
+            edge(point(i,r,.18+v*.62),point(i+1,r,.18+(1-v)*.62),.08,accent(),.04)
+            if v==0 then edge(a,point(i,r,.18),.07,white,.15) end
+        elseif opt.style=="Halo" then
+            edge(a,b,.083,tint,.05)
+            if i%3~=0 then edge(point(i,r*.8,.19),point(i+1,r*.8,.19),.045,white,.17) end
+        else
+            edge(a,b,.068,tint,.04)
+            edge(a,V(0,r*.45,0),.045,accent(),.37)
+            if i%2==0 then edge(point(i,r*.84,.072*r),point(i+1,r*.84,.072*r),.042,white,.18)end
+        end
+    end
+end
 onTick=function(dt)
     local head=bodyPart("Head")
-    if not head then clear();return end
     local camera=workspace.CurrentCamera
-    if read("cam","isFirstPerson") or not camera or (camera.CFrame.Position-head.Position).Magnitude<2 then clear();return end
-    local n=Input.TouchEnabled and 18 or 28
-    if not folder then
-        folder=make("Folder",workspace,{Name="LucidHat"})
-        for i=1,n do parts[i]=localPart(folder,V(.06,.06,1),accent()) end
-        for i=1,n do parts[n+i]=localPart(folder,V(.06,.06,1),accent():Lerp(white,.45)) end
+    if not head or read("cam","isFirstPerson") or not camera or (camera.CFrame.Position-head.Position).Magnitude<2 then
+        if folder then clear() end
+        return
     end
+    if not folder then build() end
     t+=dt*opt.speed
-    local center=head.Position+V(0,head.Size.Y/2+.2,0)
-    local frames={}
-    local function segment(p,a,b)
-        local d=b-a;p.Size=V(.055,.055,math.max(.05,d.Magnitude));frames[#frames+1]=CFrame.lookAt((a+b)/2,b)
-    end
-    local points={}
-    for i=1,n do
-        local a=t+i*2*math.pi/n
-        local h=opt.style=="Crown" and (i%2==0 and .48 or .07) or .06
-        points[i]=center+V(math.cos(a)*opt.radius,h,math.sin(a)*opt.radius)
-    end
-    for i=1,n do segment(parts[i],points[i],points[i%n+1]) end
-    for i=1,n do
-        local b=opt.style=="Cone" and center+V(0,.95,0) or center+(points[i]-center)*1.03+V(0,.16,0)
-        segment(parts[n+i],points[i],b)
-    end
+    local base=CFrame.new(head.Position+V(0,head.Size.Y/2+.25+.065*math.sin(t*2),0))*CFrame.Angles(0,t,0)
+    for i,offset in ipairs(offsets)do frames[i]=base*offset end
     workspace:BulkMoveTo(parts,frames,Enum.BulkMoveMode.FireCFrameChanged)
 end
 
@@ -394,35 +535,62 @@ local onChange,onStop,onTick
 option("style","Стиль",{"Angel","Crystal","Solar"},"Angel",{"Ангел","Кристалл","Солнечные"})
 option("size","Размах",{.75,1,1.35,1.65},1)
 option("speed","Анимация",{.5,1,1.8},1)
-local folder,parts,t=nil,{},0
-local function clear()if folder then folder:Destroy();folder=nil end;table.clear(parts)end
+local folder,parts,frames,localFrames,t=nil,{},{},{},0
+local function clear()
+    if folder then folder:Destroy();folder=nil end
+    table.clear(parts);table.clear(frames);table.clear(localFrames)
+end
 onChange=clear;onStop=clear
+local sides={-1,1}
+local function build()
+    folder=make("Folder",workspace,{Name="LucidWings"})
+    local n=Input.TouchEnabled and 8 or 12
+    local angel,solar=opt.style=="Angel",opt.style=="Solar"
+    local function feather(side,x,y,z,angle,width,length,tint,alpha)
+        local p=localPart(folder,V(1,1,1),tint)
+        p.Transparency=alpha
+        make("SpecialMesh",p,{MeshType=angel and Enum.MeshType.Sphere or Enum.MeshType.Brick,
+            Scale=V(width,length,.12)*opt.size})
+        parts[#parts+1]=p
+        localFrames[#parts]=CFrame.new(V(x*side,y,z)*opt.size)*CFrame.Angles(.09,0,-side*angle)
+    end
+    for _,side in ipairs(sides)do
+        for i=0,n-1 do
+            local u=i/(n-1)
+            local tint=accent():Lerp(white,.13+.64*(1-u)^2)
+            if solar then
+                local a=.27+u*2.17
+                feather(side,math.sin(a)*1.64,math.cos(a)*1.64,.13,a,.14,1.48+.41*(i%2),tint,.09)
+                feather(side,math.sin(a)*.73,math.cos(a)*.73,.21,a,.085,.56,white,.31)
+            elseif angel then
+                local x=.23+2.68*u
+                local y=.06+1.18*math.sin(u*1.58)-.64*math.sin(u*3.14)
+                feather(side,x,y,.15*u,.26+.5*u,.48,1.2+1.51*math.sin(u*2.26),tint,.14)
+                feather(side,x*.89,y+.48,.26,.48+.46*u,.37,.88+.67*u,tint:Lerp(white,.45),.07)
+            else
+                local a=.45+u*1.77
+                local len=1.05+1.41*(1-u)+.36*(i%2)
+                feather(side,math.sin(a)*1.61,math.cos(a)*1.61,.04*i,a,.23,len,tint,.16)
+                feather(side,math.sin(a)*1.35,math.cos(a)*1.35,.04*i+.1,a,.052,len*.71,white,.34)
+            end
+        end
+    end
+end
 onTick=function(dt)
     local torso=bodyPart("Torso")
     local camera=workspace.CurrentCamera
-    if read("cam","isFirstPerson") or not torso or not camera or (camera.CFrame.Position-torso.Position).Magnitude<2 then clear();return end
-    local n=Input.TouchEnabled and 7 or 11
-    if not folder then
-        folder=make("Folder",workspace,{Name="LucidWings"})
-        for i=1,n*2 do
-            local shade=accent():Lerp(white,((i-1)%n)/(n-1)*.7)
-            local p=localPart(folder,V(1,1,1),shade)
-            local mesh=make("SpecialMesh",p,{MeshType=opt.style=="Angel" and Enum.MeshType.Sphere or Enum.MeshType.Brick})
-            local k=(i-1)%n/(n-1)
-            mesh.Scale=V(.32+k*.14,2.65-k*.98,.13)*opt.size
-            parts[i]=p
-        end
+    if read("cam","isFirstPerson") or not torso or not camera or (camera.CFrame.Position-torso.Position).Magnitude<2 then
+        if folder then clear()end
+        return
     end
+    if not folder then build()end
     t+=dt*opt.speed
-    local frames={}
-    for i=1,n*2 do
-        local side=i<=n and -1 or 1
-        local k=(i-1)%n/(n-1)
-        local swing=.28*math.sin(t*3.2)+.19
-        local base=torso.CFrame*CFrame.new(side*.62,.35,.79)*CFrame.Angles(0,side*swing,side*.12)
-        local spread=opt.style=="Solar" and .72 or 1
-        frames[i]=base*CFrame.new(side*(.44+k*2.5)*opt.size*spread,(.92-k*.9+math.sin(k*3)*.28)*opt.size,.14+k*.17)
-            *CFrame.Angles(.14+k*.24,0,side*(-.83+k*.56))
+    local swing=.34+.24*math.sin(t*3.1)
+    local half=#parts/2
+    for _,side in ipairs(sides)do
+        local base=torso.CFrame*CFrame.new(side*.51,.26+.08*math.sin(t*3.1),.76)*CFrame.Angles(0,-side*swing,side*.075*math.sin(t*3.1))
+        local start=side<0 and 0 or half
+        for i=start+1,start+half do frames[i]=base*localFrames[i]end
     end
     workspace:BulkMoveTo(parts,frames,Enum.BulkMoveMode.FireCFrameChanged)
 end
@@ -463,7 +631,8 @@ onTick=function(dt)
     side=-side
     if not folder then folder=make("Folder",workspace,{Name="LucidFootprints"}) end
     if #records>=40 then records[1].part:Destroy();table.remove(records,1) end
-    local p=localPart(folder,V(.37,.025,.72)*opt.size,accent())
+    local p=localPart(folder,V(.37,.025,.72)*opt.size,accent():Lerp(white,side>0 and .24 or 0))
+    p.Transparency=.22
     if opt.style~="Sole" then p.Shape=Enum.PartType.Cylinder;p.Size=V(.025,.82,.82)*opt.size end
     local cf=CFrame.new(point+V(0,.042,0))*cf.Rotation
     p.CFrame=opt.style=="Sole" and cf or cf*CFrame.Angles(0,0,math.pi/2)
@@ -484,10 +653,14 @@ install("HandGlow","Hand Glow","Рука и активная модель пре
 local onChange,onStop,onTick
 option("style","Стиль",{"Mist","Sparks","Pulse"},"Mist",{"Мягкий","Искры","Пульс"})
 option("power","Яркость",{.5,1,1.6},1)
-local objects,host,elapsed={},nil,0
+local objects,host,elapsed,phase={},nil,0,0
 local function clear()for _,o in ipairs(objects)do o:Destroy()end;table.clear(objects);host=nil end
 onStop=clear;onChange=clear
 onTick=function(dt)
+    phase+=dt
+    if objects.light and objects.light.Parent and opt.style=="Pulse" then
+        objects.light.Brightness=opt.power*(.72+.4*math.sin(phase*4.2))
+    end
     elapsed+=dt;if elapsed<.12 then return end;elapsed=0
     local c=char()
     local tool=c and c:FindFirstChildOfClass("Tool")
@@ -498,14 +671,18 @@ onTick=function(dt)
         if hand then
             local a=make("Attachment",hand,{Name="LucidHandGlow"});objects[#objects+1]=a
             local light=make("PointLight",a,{Color=accent(),Brightness=.65*opt.power,Range=5,Shadows=false})
-            local e=make("ParticleEmitter",a,{Color=ColorSequence.new(accent(),white),Rate=opt.style=="Sparks" and 18 or 9,
-                Size=NumberSequence.new({NumberSequenceKeypoint.new(0,.11),NumberSequenceKeypoint.new(1,0)}),
+            local sparks=opt.style=="Sparks"
+            local e=make("ParticleEmitter",a,{Color=ColorSequence.new(white,accent()),Rate=sparks and 17 or 7,
+                Texture=sparks and "rbxasset://textures/particles/sparkles_main.dds" or "rbxasset://textures/particles/smoke_main.dds",
+                Rotation=NumberRange.new(-180,180),RotSpeed=NumberRange.new(-84,84),
+                Acceleration=V(0,sparks and 1.8 or .25,0),
+                Size=NumberSequence.new({NumberSequenceKeypoint.new(0,.04),NumberSequenceKeypoint.new(.24,sparks and .21 or .53),NumberSequenceKeypoint.new(1,0)}),
                 Speed=NumberRange.new(.25,1.25),Lifetime=NumberRange.new(.3,.7),SpreadAngle=Vector2.new(180,180),
-                LightEmission=.8,LightInfluence=0,Transparency=NumberSequence.new(.15,1)})
+                LightEmission=.8,LightInfluence=0,Transparency=NumberSequence.new(sparks and .06 or .52,1)})
             objects.light=light
         end
     end
-    if objects.light and opt.style=="Pulse" then objects.light.Brightness=opt.power*(.6+.4*math.sin(os.clock()*5)) end
+
 end
 
 m.change,m.stop,m.tick=onChange,onStop,onTick
@@ -516,7 +693,7 @@ local onChange,onStop,onTick
 option("style","Стиль",{"Rune","Prism","Pulse"},"Prism",{"Руны","Призма","Пульс"})
 option("strength","Яркость",{.25,.5,.8},.5)
 option("scope","Предметы",{"Marked","Tools"},"Tools",{"Зачарованные","Всё"})
-local map,t,scan={},0,0
+local map,t,scan,refresh={},0,0,0
 local function clear()for _,h in pairs(map)do h:Destroy()end;table.clear(map)end
 onStop=clear;onChange=clear
 onTick=function(dt)
@@ -555,8 +732,9 @@ onTick=function(dt)
             if not map[o] then map[o]=make("Highlight",o,{Adornee=o,DepthMode=Enum.HighlightDepthMode.Occluded,OutlineTransparency=.7}) end
         end
     end
+    refresh+=dt;if refresh<1/30 then return end;refresh=0
+    local tint=opt.style=="Prism" and accent():Lerp(Color3.fromHSV(t*.12%1,.65,1),.6) or accent()
     for _,h in pairs(map)do
-        local tint=opt.style=="Prism" and Color3.fromHSV(t*.12%1,.55,1) or accent()
         h.FillColor=tint;h.OutlineColor=tint:Lerp(white,.55)
         h.FillTransparency=1-opt.strength*(.34+.15*math.sin(t*(opt.style=="Pulse" and 7 or 2)))
         h.OutlineTransparency=opt.style=="Rune" and .28 or .66
@@ -571,7 +749,7 @@ local onChange,onStop,onTick
 option("style","Стиль",{"Number","Critical","Compact"},"Critical",{"Число","Крит","Компакт"})
 option("life","Время",{.6,1,1.4},1)
 option("size","Текст",{18,24,30},24)
-local records={}
+local records,sequence={},0
 local function clear()for _,r in ipairs(records)do r.gui:Destroy();r.anchor:Destroy()end;table.clear(records)end
 local function emit(amount,pos,critical)
     if not opt.enabled or type(amount)~="number" or amount<=0 or amount~=amount or amount>1e6 or typeof(pos)~="Vector3" then return end
@@ -582,9 +760,13 @@ local function emit(amount,pos,critical)
     local g=make("BillboardGui",pg,{Adornee=a,Size=U(130,54),AlwaysOnTop=false,MaxDistance=120,StudsOffset=V(0,.2,0)})
     local prefix=opt.style=="Compact" and "" or "−"
     local txt=label(g,prefix..string.format("%.1f",amount):gsub("%.0$",""),opt.size,U(0,0),UDim2.fromScale(1,1))
+    txt.AnchorPoint=Vector2.new(.5,.5);txt.Position=UDim2.fromScale(.5,.5)
     txt.TextColor3=critical and opt.style=="Critical" and C(255,201,95) or accent()
     txt.TextStrokeTransparency=.3;txt.Font=Enum.Font.GothamBold
-    records[#records+1]={gui=g,anchor=a,txt=txt,age=0,life=opt.life}
+    sequence=sequence%4+1
+    local side=sequence%2==1 and 1 or -1
+    records[#records+1]={gui=g,anchor=a,txt=txt,age=0,life=opt.life,drift=side*(sequence<3 and .78 or 1.28),
+        scale=make("UIScale",txt,{Scale=.78})}
 end
 damage=emit
 hookData("LucidVisualDamage",function(...)if not M.combat then emit(...) end end)
@@ -594,7 +776,12 @@ onTick=function(dt)
     for i=#records,1,-1 do
         local r=records[i];r.age+=dt
         if r.age>=r.life then r.gui:Destroy();r.anchor:Destroy();table.remove(records,i)
-        else local u=r.age/r.life;r.gui.StudsOffset=V(.25*math.sin(u*3),.2+2.2*(1-(1-u)^2),0);r.txt.TextTransparency=u^3;r.txt.TextStrokeTransparency=.3+.7*u end
+        else
+            local u=r.age/r.life
+            r.gui.StudsOffset=V(r.drift*(.14+u),.2+3.2*(1-(1-u)^3)-1.1*u*u,0)
+            r.scale.Scale=1+.31*math.sin(math.min(1,u*3.8)*math.pi)-.18*u
+            r.txt.TextTransparency=u^3;r.txt.TextStrokeTransparency=.25+.75*u*u
+        end
     end
 end
 
@@ -608,7 +795,12 @@ option("duration","Время",{.8,1.3,2},1.3)
 local icon=make("Frame",hud,{AnchorPoint=Vector2.new(.5,.5),Position=UDim2.fromScale(.5,.45),Size=U(88,88),BackgroundTransparency=1,Visible=false})
 local gem=make("Frame",icon,{AnchorPoint=Vector2.new(.5,.5),Position=UDim2.fromScale(.5,.5),Size=U(47,47),Rotation=45,BorderSizePixel=0});round(gem,8)
 local gemStroke=make("UIStroke",gem,{Color=white,Thickness=2})
-local caption=label(icon,"TOTEM",14,UDim2.new(.5,-75,1,12),U(150,25));caption.Font=Enum.Font.GothamBold
+make("UIGradient",gem,{Color=ColorSequence.new(white,C(122,138,219)),Rotation=80})
+local star=label(gem,"✦",29,U(0,0),UDim2.fromScale(1,1))
+local wave=make("Frame",icon,{AnchorPoint=Vector2.new(.5,.5),Position=UDim2.fromScale(.5,.5),BackgroundTransparency=1})
+round(wave,300)
+local waveRim=make("UIStroke",wave,{Thickness=1.6})
+local caption=label(icon,"T O T E M",14,UDim2.new(.5,-75,1,12),U(150,25));caption.Font=Enum.Font.GothamBold
 local dots={}
 for i=1,18 do
     local p=make("Frame",icon,{AnchorPoint=Vector2.new(.5,.5),Size=U(6,6),BorderSizePixel=0});round(p,4);dots[i]=p
@@ -627,9 +819,16 @@ onTick=function(dt)
     local fade=math.min(1,u*12,(1-u)*5)
     gem.BackgroundColor3=accent();gem.BackgroundTransparency=1-fade*.85;gem.Rotation=45+math.sin(u*6)*12
     gem.Size=U(48+18*math.sin(u*math.pi),48+18*math.sin(u*math.pi));gemStroke.Transparency=1-fade;caption.TextTransparency=1-fade
+    star.Rotation=-gem.Rotation;star.TextTransparency=1-fade
+    local diameter=54+165*(1-(1-u)^3)
+    wave.Size=U(diameter,diameter);waveRim.Color=accent();waveRim.Transparency=1-fade*(1-u)^2
+    caption.TextStrokeTransparency=1-fade*.55
     for i,p in ipairs(dots)do
         local a=i*math.pi*2/#dots+(opt.style=="Orbit" and u*5 or u*.6)
         local radius=opt.style=="Orbit" and 65+22*math.sin(u*math.pi) or 20+u*(opt.style=="Burst" and 142 or 102)
+        if opt.style=="Bloom" then radius*=.76+.24*math.cos(6*a-u*3) end
+        p.Size=U(3+3*(i%2),opt.style=="Burst" and 15*(1-u)+2 or 8)
+        p.Rotation=math.deg(a)+90
         p.Position=UDim2.new(.5,math.cos(a)*radius,.5,math.sin(a)*radius)
         p.BackgroundColor3=accent():Lerp(white,(i%3)*.3);p.BackgroundTransparency=1-fade*(1-u*.35)
     end
@@ -650,6 +849,12 @@ for i,k in ipairs({"W","A","S","D"})do
     keys[k]=label(card,k,14,U(x+2,y),U(38,38));keys[k].BackgroundTransparency=.06;round(keys[k],9)
 end
 local cps=label(card,"0 CPS",13,U(7,86),U(125,22))
+local meter={}
+for i=1,4 do
+    local height=3+3*i
+    meter[i]=make("Frame",card,{Position=U(10+6*(i-1),27-height),Size=U(4,height),BorderSizePixel=0,BackgroundColor3=C(62,70,88)})
+    round(meter[i],2)
+end
 local taps,lastScan={},0
 connect(Input.InputBegan,function(i,processed)
     if not opt.enabled or panel.Visible or Input:GetFocusedTextBox() then return end
@@ -661,6 +866,10 @@ onChange=function()us.Scale=opt.size;card.Size=U(139,opt.layout=="Full" and 112 
 onTick=function(dt)
     lastScan+=dt;if lastScan<.05 then return end;lastScan=0
     us.Scale=opt.size*fit();cps.TextColor3=accent()
+    for i,b in ipairs(meter) do
+        b.Visible=opt.layout=="Full"
+        b.BackgroundColor3=#taps>=2*i-1 and accent() or C(62,70,88)
+    end
     local now=os.clock();while taps[1] and now-taps[1]>1 do table.remove(taps,1)end
     cps.Text=#taps..(Input.TouchEnabled and " кас./с" or " CPS")
     local h=humanoid(char());local camera=workspace.CurrentCamera
@@ -716,18 +925,27 @@ onTick=function(dt)
     if preview>0 then items={{"Скорость",preview,2},{"Регенерация",preview+4,1}}end
     table.sort(items,function(a,b)return a[2]<b[2]end)
     local seen={}
-    for i=1,math.min(8,#items)do
+    local count=math.min(8,#items)
+    local height=hud.AbsoluteSize.Y
+    if count>0 and height>110 then
+        us.Scale=math.min(us.Scale,(height-106)/(count*(opt.style=="Cards" and 37 or 28)))
+    end
+    for i=1,count do
         local item=items[i];local key=item[1];seen[key]=true
         local r=rows[key]
         if not r then
             local f=make("Frame",box,{Size=U(178,opt.style=="Cards" and 33 or 24),BackgroundColor3=C(22,24,36),BackgroundTransparency=.15,BorderSizePixel=0})
-            skin(f);local a=label(f,"",12,U(8,0),U(110,24));a.TextXAlignment=Enum.TextXAlignment.Left
+            skin(f)
+            local pin=make("Frame",f,{Size=U(4,11),Position=U(8,7),BackgroundColor3=accent(),BorderSizePixel=0})
+            round(pin,2)
+            local a=label(f,"",12,U(18,0),U(100,24));a.TextXAlignment=Enum.TextXAlignment.Left
             local b=label(f,"",12,U(118,0),U(53,24));b.TextColor3=accent()
             local line=make("Frame",f,{BackgroundColor3=accent(),BorderSizePixel=0,Position=UDim2.new(0,7,1,-5),Size=U(0,2),Visible=opt.style=="Cards"})
-            r={frame=f,a=a,b=b,line=line,initial=item[2]};rows[key]=r
+            round(line,2);make("UIGradient",line,{Color=ColorSequence.new(C(166,189,243),white)})
+            r={frame=f,a=a,b=b,line=line,initial=item[2],pin=pin};rows[key]=r
         end
         r.initial=math.max(r.initial,item[2]);r.line.Size=U(164*item[2]/r.initial,2);r.frame.LayoutOrder=i;r.a.Text=key..(type(item[3])=="number" and " "..item[3] or "")
-        local sec=math.ceil(item[2]);r.b.TextColor3=sec<=5 and C(255,150,112) or accent();r.line.BackgroundColor3=r.b.TextColor3;r.b.Text=string.format("%d:%02d",math.floor(sec/60),sec%60)
+        local sec=math.ceil(item[2]);r.b.TextColor3=sec<=5 and C(255,150,112) or accent();r.line.BackgroundColor3=r.b.TextColor3;r.pin.BackgroundColor3=r.b.TextColor3;r.b.Text=string.format("%d:%02d",math.floor(sec/60),sec%60)
     end
     for k,r in pairs(rows)do if not seen[k] then r.frame:Destroy();rows[k]=nil end end
 end
@@ -740,6 +958,8 @@ local onChange,onStop,onTick
 option("style","Стиль",{"Glass","Bar","Portrait"},"Portrait",{"Стекло","Полоса","Портрет"})
 option("source","Цель",{"Game","View"},"Game",{"Игра","Под прицелом"})
 option("scale","Размер",{.8,1,1.2},1)
+option("position","Позиция",{.64,.21,.73},.64,{"По центру","Сверху","Снизу"})
+option("segments","Шкала",{10,0,5},10,{"10 делений","Сплошная","5 делений"})
 local card=make("Frame",hud,{AnchorPoint=Vector2.new(.5,0),Position=UDim2.fromScale(.5,.64),Size=U(238,76),BackgroundColor3=C(22,24,36),BackgroundTransparency=.13,BorderSizePixel=0,Visible=false})
 skin(card);local us=make("UIScale",card,{Scale=1})
 local avatar=make("ImageLabel",card,{Position=U(9,10),Size=U(53,53),BackgroundColor3=C(46,47,62),Image=""});round(avatar,10)
@@ -749,10 +969,17 @@ local bar=make("Frame",card,{Position=U(69,54),Size=U(157,8),BackgroundColor3=C(
 local trail=make("Frame",bar,{Size=UDim2.fromScale(1,1),BackgroundColor3=C(255,157,124),BorderSizePixel=0});round(trail,5)
 local fill=make("Frame",bar,{Size=UDim2.fromScale(1,1),BackgroundColor3=accent(),BorderSizePixel=0});round(fill,5)
 make("UIGradient",fill,{Color=ColorSequence.new(C(185,202,255),white)})
+local segments={}
+for i=1,9 do
+    segments[i]=make("Frame",bar,{Position=UDim2.fromScale(i/10,0),Size=UDim2.new(0,1,1,0),BackgroundColor3=C(14,19,32),BackgroundTransparency=.24,BorderSizePixel=0,ZIndex=2})
+end
+local percent=label(card,"",12,UDim2.new(1,-53,0,8),U(42,20))
+percent.BackgroundTransparency=.12;percent.BorderSizePixel=0;round(percent,6)
+local rim=make("UIStroke",avatar,{Thickness=1.3,Transparency=.2})
 local scan,fraction,goal,prev,id=0,1,1,nil,nil
 local monogram=label(avatar,"",20,U(0,0),UDim2.fromScale(1,1))
 local preview=0
-action("Предпросмотр",function()preview=3 end)
+action("Предпросмотр",function()preview=5 end)
 local function resolve()
     local v=player:FindFirstChild("LucidTarget")
     if not v then v=pg:FindFirstChild("LucidTarget")end
@@ -769,7 +996,21 @@ local function resolve()
     if model==char() then return end
     return humanoid(model),model
 end
-onChange=function()us.Scale=opt.scale;fill.BackgroundColor3=accent();avatar.Visible=opt.style=="Portrait";local x=avatar.Visible and 69 or 12;title.Position=U(x,6);hp.Position=U(x,29);bar.Position=U(x,54);title.Size=U(226-x,24);hp.Size=U(226-x,19);bar.Size=U(226-x,8);card.BackgroundTransparency=opt.style=="Glass" and .3 or .12;if not opt.enabled then card.Visible=false end end
+onChange=function()
+    id=nil;us.Scale=opt.scale*fit()
+    fill.BackgroundColor3=accent()
+    avatar.Visible=opt.style=="Portrait"
+    local x=avatar.Visible and 71 or 13
+    local short=opt.style=="Bar"
+    card.Size=U(242,short and 56 or 76)
+    card.Position=UDim2.fromScale(.5,opt.position)
+    title.Position=U(x,6);hp.Position=U(x,29);bar.Position=U(x,short and 35 or 54)
+    title.Size=U(180-x,24);hp.Size=U(229-x,19);bar.Size=U(229-x,8)
+    hp.Visible=not short
+    card.BackgroundTransparency=opt.style=="Glass" and .31 or .07
+    for i,sep in ipairs(segments)do sep.Visible=opt.segments==10 or opt.segments==5 and i%2==0 end
+    if not opt.enabled then card.Visible=false;preview=0;prev=nil end
+end
 onTick=function(dt)
     preview=math.max(0,preview-dt);scan+=dt
     if scan>=.12 then
@@ -780,7 +1021,9 @@ onTick=function(dt)
         if h and opt.source=="View" then native=nil end
         monogram.Text=""
         if preview>0 then
-            title.Text="Тренировочная цель";hp.Text="14 / 20 HP";goal=.7;card.Visible=true;avatar.Image="";prev=nil
+            title.Text="Тренировка";goal=preview>3.8 and 1 or preview>2 and .7 or .35
+            hp.Text=math.round(goal*20).." / 20 HP    3.2 бл."
+            card.Visible=true;avatar.Image="";prev=nil;monogram.Text="✦";monogram.TextColor3=accent()
         elseif native and tonumber(native.health) and native.health>0 then
             local e=native
             local p=read("entity","getEntityPlayer",e.id) or e.player
@@ -807,8 +1050,22 @@ onTick=function(dt)
                 prev=c;fraction=goal;avatar.Image=p and ("rbxthumb://type=AvatarHeadShot&id="..p.UserId.."&w=150&h=150") or ""
             end
         else card.Visible=false;prev=nil end
+        if card.Visible then
+            local hue=goal<=.25 and C(255,127,138) or accent()
+            percent.Text=math.round(goal*100).."%";percent.TextColor3=hue
+            percent.BackgroundColor3=C(21,26,40):Lerp(hue,.15)
+            rim.Color=hue
+            if avatar.Image=="" and monogram.Text=="" then monogram.Text="◆";monogram.TextColor3=hue end
+        end
     end
-    if card.Visible then fraction+=(goal-fraction)*math.min(dt*5,1);trail.Size=UDim2.fromScale(math.max(fraction,goal),1);fill.Size=UDim2.fromScale(math.min(goal,fraction),1);fill.BackgroundColor3=C(255,111,131):Lerp(accent(),fraction)end
+    if card.Visible and (fraction~=goal or id~=goal) then
+        fraction+=(goal-fraction)*math.min(dt*5,1)
+        if math.abs(fraction-goal)<.001 then fraction=goal end
+        trail.Size=UDim2.fromScale(math.max(fraction,goal),1)
+        fill.Size=UDim2.fromScale(math.min(goal,fraction),1)
+        fill.BackgroundColor3=C(255,111,131):Lerp(accent(),math.clamp(fraction*1.5,0,1))
+        id=goal
+    end
 end
 
 m.change,m.stop,m.tick=onChange,onStop,onTick
@@ -828,17 +1085,29 @@ local brand=label(island,"LUCID",13,U(25,0),U(48,38))
 local inner=label(island,"",12,U(75,0),UDim2.new(1,-86,0,38))
 local identity=label(island,player.DisplayName,12,U(10,33),UDim2.new(1,-20,0,19))
 identity.Visible=false
-local w,h=246,38
+local chart=make("Frame",island,{Position=U(0,56),Size=UDim2.new(1,0,0,18),BackgroundTransparency=1,Visible=false})
+local history,columns={},{}
+for i=1,20 do
+    columns[i]=make("Frame",chart,{AnchorPoint=Vector2.new(.5,1),Position=UDim2.fromScale(.12+(i-1)*.04,1),Size=U(4,2),BorderSizePixel=0,BackgroundTransparency=.25})
+    round(columns[i],2)
+end
+local w,h,goalWidth=246,38,246
 local expanding=false;local elapsed,frames,fps=0,0,0
 connect(island.Activated,function()expanding=not expanding end)
 onChange=function()
+    table.clear(history);expanding=false;chart.Visible=false;identity.Visible=false;elapsed=0;frames=0
     island.BackgroundColor3=opt.style=="Glass" and accent():Lerp(C(18,20,28),.8) or C(18,20,28)
     island.BackgroundTransparency=opt.style=="Minimal" and .6 or .04
 end
 onTick=function(dt,rawDt)
-    local goal=expanding and 60 or 38
+    local goal=expanding and 86 or 38
+    chart.Visible=h>76
     identity.Visible=h>52
-    if math.abs(h-goal)>.1 then h+=(goal-h)*math.min(dt*14,1);island.Size=U(w,h) end
+    local width=expanding and math.max(238,goalWidth) or goalWidth
+    if math.abs(h-goal)>.1 or math.abs(width-w)>.1 then
+        local alpha=1-math.exp(-14*dt)
+        w+=(width-w)*alpha;h+=(goal-h)*alpha;island.Size=U(w,h)
+    end
     frames+=1;elapsed+=rawDt or dt
     if elapsed>=.5 then
         fps=math.round(frames/elapsed);frames=0;elapsed=0
@@ -849,8 +1118,20 @@ onTick=function(dt,rawDt)
         if opt.clock then values[#values+1]=os.date("%H:%M")end
         inner.Text=table.concat(values,"  ·  ")
         scale.Scale=fit();brand.TextColor3=accent();beacon.BackgroundColor3=accent()
-        inner.TextColor3=accent():Lerp(white,.6);inner.TextWrapped=expanding
-        w=math.min(300,math.max(164,100+#inner.Text*6.4));island.Size=U(w,h);border.Color=accent()
+        inner.TextColor3=accent():Lerp(white,.6);inner.TextWrapped=false
+        local sample=opt.metric=="Ping" and (ok and ping or 0) or fps
+        table.insert(history,sample);if #history>20 then table.remove(history,1)end
+        local ceiling=opt.metric=="Ping" and 120 or 60
+        for _,v in ipairs(history)do ceiling=math.max(ceiling,v) end
+        if expanding then
+            identity.Text=player.DisplayName.."   /   "..(opt.metric=="Ping" and "ms" or "FPS")
+            for i,b in ipairs(columns) do
+                local value=history[i+#history-20]
+                b.Size=U(5,value and math.max(2,18*value/ceiling) or 2)
+                b.BackgroundColor3=accent();b.BackgroundTransparency=value and (1-i/20)*.6 or .84
+            end
+        end
+        goalWidth=math.min(300,math.max(164,100+#inner.Text*6.4));border.Color=accent()
     end
 end
 
@@ -860,6 +1141,8 @@ end)
 install("GUIStyles","GUI Styles","Внешний вид меню и HUD",function(m,opt,hud,accent,option,action)
 local onChange,onStop,onTick
 option("style","Тема",{"Obsidian","Aurora","Paper","Mist","Retro"},"Aurora",{"Обсидиан","Аврора","Светлая","Дымка","Ретро"})
+option("sync","Один цвет",{false,true},false,{"Нет","Да"})
+option("density","Масштаб HUD",{.8,.9,1,1.15},1)
 option("opacity","Прозрачность",{0,.12,.25,.4},.12)
 option("scope","Область",{"Lucid","Tagged"},"Lucid",{"LUCID","Мои GUI"})
 local themes={
@@ -949,6 +1232,13 @@ onTick=function(dt)if dirty then elapsed+=dt;if elapsed>.5 then dirty=false;elap
 
 m.change,m.stop,m.tick=onChange,onStop,onTick
 end)
+connect(demo.Activated,function()
+    panel.Visible=false;launch.Visible=true
+    for _,id in ipairs({"TargetHUD","PotionHUD","DamageIndicators","CustomTotem"})do
+        local item=all[id]
+        if item.opt.enabled and item.demo then item.demo() end
+    end
+end)
 local function unload(external)
     if dead then return end
     dead=true
@@ -963,10 +1253,10 @@ connect(exit.Activated,function()unload(false)end)
 connect(signal.Event,function()unload(false)end)
 connect(screen.Destroying,function()unload(true)end)
 local age,poll,check=0,0,5
+local hints={TargetHUD="combat",DamageIndicators="combat",PotionHUD="fx",HandGlow="view",CustomTotem="net",Footprints="move",Wings="body",ChinaHat="body",EnchantGlint="view"}
 local function report()
     if current then
         local k=current.id
-        local hints={TargetHUD="combat",DamageIndicators="combat",PotionHUD="fx",HandGlow="view",CustomTotem="net",Footprints="move",Wings="body",ChinaHat="body",EnchantGlint="view"}
         local note=current.note
         if current.error then note="Ошибка · см. Output"
         elseif not current.opt.enabled then note="Выключено"
@@ -976,12 +1266,14 @@ local function report()
     else
         local count=0
         for _ in pairs(M) do count+=1 end
-        info.Text="14 функций    /    "..(count>0 and ("Модули игры · "..count.."/12") or "Стандартный Roblox")
+        local active=0;for _,f in ipairs(order)do if f.opt.enabled then active+=1 end end
+        info.Text=active.."/14 включено    /    "..(count>0 and ("Модули игры · "..count.."/12") or "Стандартный Roblox")
     end
 end
 style();show(nil)
 connect(Run.RenderStepped,function(dt)
     if not screen.Parent then unload(true);return end
+    animateMenu(dt)
     age+=dt;check+=dt;poll+=dt
     if check>=4 then check=0;discover() end
     if age>.25 then
@@ -991,7 +1283,11 @@ connect(Run.RenderStepped,function(dt)
     end
     if poll>=.05 then
         poll=0
-        if all.DamageIndicators.opt.enabled or all.TargetHUD.opt.enabled then pollTarget() end
+        if all.DamageIndicators.opt.enabled or all.TargetHUD.opt.enabled then
+            pollTarget()
+        else
+            prior=nil;target=nil;health=nil
+        end
     end
     for _,m in ipairs(order)do
         if m.opt.enabled and m.tick then
