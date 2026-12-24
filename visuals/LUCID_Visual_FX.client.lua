@@ -225,14 +225,14 @@ local themes={
     Paper={C(232,238,244),C(205,216,230),C(26,35,47)},Mist={C(26,44,55),C(40,67,80),white},
     Retro={C(42,31,29),C(76,51,42),C(255,227,180)}
 }
-local launch=button(screen," LUCID FX 6",U(12,68),U(108,37))
+local launch=button(screen," LUCID FX 7",U(12,68),U(108,37))
 local jewel=make("Frame",launch,{Size=U(8,8),Position=U(11,14),Rotation=45,BorderSizePixel=0});round(jewel,2)
 local launchRim=make("UIStroke",launch,{ApplyStrokeMode=Enum.ApplyStrokeMode.Border,Transparency=.56})
 local groupOf={Hotbar=2,Scoreboard=2,Crosshair=2,Keystrokes=2,DynamicIsland=2,TargetHUD=2,PotionHUD=2,
-    ChinaHat=3,Wings=3,EnchantGlint=3,TotemCubes=3,ArmorBreak=3,Streamer=4,NameTags=2,FriendLooks=3,WorldParticles=3,HitParticles=3,AfterImage=3,
+    ChinaHat=3,Wings=3,EnchantGlint=3,TotemCubes=3,ArmorBreak=3,Streamer=4,NameTags=2,FriendLooks=3,WorldParticles=3,HitParticles=3,AfterImage=3,HandTrail=3,WeaponInspect=3,
     GUIStyles=4,CustomFont=4}
 local initials={Hotbar="HB",Scoreboard="SB",Crosshair="CH",Keystrokes="KS",DynamicIsland="DI",TargetHUD="TG",PotionHUD="FX",
-    ChinaHat="HT",Wings="WG",EnchantGlint="GL",TotemCubes="TC",ArmorBreak="AB",Streamer="SM",NameTags="NT",FriendLooks="FR",WorldParticles="WP",HitParticles="HP",AfterImage="AI",
+    ChinaHat="HT",Wings="WG",EnchantGlint="GL",TotemCubes="TC",ArmorBreak="AB",Streamer="SM",NameTags="NT",FriendLooks="FR",WorldParticles="WP",HitParticles="HP",AfterImage="AI",HandTrail="TR",WeaponInspect="3D",
     GUIStyles="UI",CustomFont="Aa"}
 local defaultColors={ChinaHat=2,Wings=6,EnchantGlint=2}
 local function paint(id)
@@ -1643,6 +1643,7 @@ local function hands(want,every)
     visit(vm,nil,1)
 end
 
+looks.eachHand=hands
 -- Rebuild the first offhand binding once after the viewmodel settles.
 local settled=setmetatable({},{__mode="k"})
 local function rescan()
@@ -1766,6 +1767,300 @@ end
 
 m.change,m.stop,m.tick=onChange,onStop,onTick
 end)
+
+-- Shared, read-only view of the two rendered items.
+do
+local function itemsInHands()
+    local out={}
+    local camera=workspace.CurrentCamera
+    local function consider(o,_,side)
+        if not o or not o.Parent or (side~=1 and side~=2) then return end
+        local pieces,main,weight={},nil,0
+        local function collect(p)
+            if not p:IsA("BasePart") or p.Transparency>=.98 or p.LocalTransparencyModifier>=.98 or
+                p.Name=="LineAnchor" or p.Name=="HumanoidRootPart" then return end
+            if #pieces>=96 then return end
+            pieces[#pieces+1]=p
+            local d=p.Size.Magnitude
+            if d>weight then main=p;weight=d end
+        end
+        if o:IsA("BasePart") then collect(o) else
+            for _,p in ipairs(o:GetDescendants())do collect(p) end
+        end
+        if not main then return end
+        local view=camera and main:IsDescendantOf(camera)
+        local score=weight+(view and 1000 or 0)
+        if not out[side] or score>out[side].score then
+            out[side]={main=main,parts=pieces,view=view,source=o,score=score,side=side}
+        end
+    end
+    looks.eachHand(consider,true)
+    local equipment=read("equipment","findEquipmentModel",player)
+    if typeof(equipment)=="Instance" then
+        if not out[1] then consider(equipment:FindFirstChild("HeldItem"),true,1)end
+        if not out[2] then consider(equipment:FindFirstChild("OffhandItem"),true,2)end
+    end
+    if not out[1] and player.Character then consider(player.Character:FindFirstChildOfClass("Tool"),true,1) end
+    return out
+end
+
+install("HandTrail","Hand Trail","Шлейф за предметом при движении",function(m,opt,hud,accent,option,action)
+    option("side","Рука",{1,2,3},1,{"Правая","Левая","Обе"})
+    option("style","Лента",{"Silk","Split","Ember"},"Silk",{"Шёлк","Двойная","Искры"})
+    option("life","Секунды",{.1,.18,.27,.4},.18)
+    option("width","Ширина",{.45,.75,1,1.5},.75)
+    option("trigger","Движение",{.11,.42,1.1},.42,{"Любое","Взмах","Резкое"})
+    local channels,items={},{}
+    local scan,age,demo=0,0,0
+    local function drop(side)
+        local e=channels[side]
+        if e then e.anchor:Destroy();channels[side]=nil end
+    end
+    local function clear()
+        drop(1);drop(2);items={};scan=0;demo=0
+    end
+    local function create(side,source,space)
+        local anchor=localPart(workspace,V(.025,.025,.025),white)
+        anchor.Name="LucidHandTrail";anchor.Transparency=1
+        local e={anchor=anchor,source=source,space=space,points={},rows={},lastAt=-1,lastSpark=-1}
+        channels[side]=e
+        local n=mobile and 7 or 13
+        local hue=accent()
+        local function layer(offset,width,color,opacity)
+            local row={offset=offset,width=width,nodes={},lines={}}
+            e.rows[#e.rows+1]=row
+            for i=1,n+1 do row.nodes[i]=socket(anchor,cf())end
+            for i=1,n do
+                local t=(i-1)/n
+                local a=1-(1-t)^1.55*opacity
+                local b=1-(1-i/n)^1.55*opacity
+                row.lines[i]=make("Beam",anchor,{Name="Silk",Attachment0=row.nodes[i],Attachment1=row.nodes[i+1],
+                    Enabled=false,FaceCamera=true,Segments=1,LightInfluence=0,LightEmission=.83,
+                    Color=ColorSequence.new(color:Lerp(white,.38*(1-t)),color),
+                    Transparency=NumberSequence.new(a,b)})
+            end
+        end
+        if opt.style=="Split" then
+            layer(-.32,.24,hue,.95);layer(.32,.14,hue:Lerp(white,.65),.9)
+        else
+            layer(0,1.2,hue,.38);layer(0,.29,hue:Lerp(white,.48),.94)
+        end
+        if opt.style=="Ember" then
+            e.tip=socket(anchor,cf());e.spark=sparkles(e.tip,hue,0,.066,.61,.16)
+        end
+        return e
+    end
+    local function update(side,cam)
+        local item=items[side]
+        local object=item and item.main
+        local point,axis,unit,space,source
+        if demo>0 then
+            local q=(side==2 and -1 or 1)
+            local phase=demo*5
+            space=true;source="demo";unit=.65
+            point=V(q*(.68+.46*sin(phase)),.23*sin(phase*2)-.08,-2.8)
+            axis=V(cos(phase),sin(phase),0)
+        elseif object and object.Parent and object.Transparency<.98 and object.LocalTransparencyModifier<.98 then
+            space=item.view;source=object
+            local pose=space and cam.CFrame:ToObjectSpace(object.CFrame) or object.CFrame
+            local s=object.Size
+            unit=math.max(s.X,s.Y,s.Z)
+            local x,y,z=s.X,s.Y,s.Z
+            if x>=y and x>=z then axis=pose.RightVector
+            elseif y>=z then axis=pose.UpVector else axis=pose.LookVector end
+            point=pose.Position+axis*(unit*.39)
+        else drop(side);return end
+        local e=channels[side]
+        if e and (e.source~=source or e.space~=space) then drop(side);e=nil end
+        e=e or create(side,source,space)
+        local origin=space and cam.CFrame or cf(point)
+        e.anchor.CFrame=origin
+        local history=e.points
+        local n=#e.rows[1].lines
+        local width=math.clamp(unit*.143,.028,.43)*opt.width
+        if age-e.lastAt>=opt.life/n*.86 then
+            local d=e.last and (point-e.last).Magnitude or 0
+            local delta=age-e.lastAt
+            if d>math.max(unit*1.35,.8) or delta>opt.life then table.clear(history)end
+            if e.last and d>unit*opt.trigger*delta and d<=math.max(unit*1.35,.8) then
+                if #history==0 then history[1]={point=e.last,axis=axis,at=e.lastAt} end
+                table.insert(history,1,{point=point,axis=axis,at=age})
+                if e.spark and age-e.lastSpark>.042 then
+                    e.tip.Position=space and point or V(0,0,0)
+                    e.spark:Emit(1);e.lastSpark=age
+                end
+            end
+            e.last=point;e.lastAt=age
+        end
+        while #history>0 and (age-history[#history].at>=opt.life or #history>n+1) do table.remove(history)end
+        for _,row in ipairs(e.rows)do
+            for i,q in ipairs(history)do
+                row.nodes[i].Position=(space and q.point or q.point-point)+q.axis*(row.offset*width)
+            end
+            for i,line in ipairs(row.lines)do
+                local a,b=history[i],history[i+1]
+                if b then
+                    line.Width0=width*row.width*(1-(age-a.at)/opt.life)
+                    line.Width1=width*row.width*(1-(age-b.at)/opt.life)
+                    line.Enabled=true
+                elseif line.Enabled then line.Enabled=false end
+            end
+        end
+    end
+    action("Предпросмотр",function()
+        if opt.enabled then clear();demo=2.6;panel.Visible=false;launch.Visible=true end
+    end)
+    m.tick=function(dt,raw)
+        local cam=workspace.CurrentCamera
+        if not cam then clear();return end
+        local elapsed=raw or dt
+        age=age+elapsed;scan=scan-elapsed;demo=math.max(0,demo-elapsed)
+        if scan<=0 and demo<=0 then items=itemsInHands();scan=.12 end
+        for side=1,2 do
+            if opt.side==3 or opt.side==side then update(side,cam)else drop(side)end
+        end
+    end
+    m.stop=clear;m.change=clear
+end)
+
+install("WeaponInspect","Weapon Inspect","J · осмотр предмета",function(m,opt,hud,accent,option,action)
+    option("key","Клавиша",{"J","K","B","V","P","F4"},"J")
+    option("side","Рука",{0,1,2},0,{"Авто","Правая","Левая"})
+    option("turn","Вращение",{0,.45,.95,1.65},.45,{"Вручную","Плавно","Обычно","Быстро"})
+    option("zoom","Масштаб",{.8,1,1.15,1.32},1)
+    option("touch","Кнопка",{true,false},mobile,{"Да","Нет"})
+    local open=button(hud,"3D",U(13,112),U(44,34))
+    open.Name="InspectButton"
+    local card=make("Frame",hud,{Name="InspectCard",Position=UDim2.fromScale(.5,.5),AnchorPoint=Vector2.new(.5,.5),
+        Size=U(332,354),BackgroundColor3=C(12,18,32),BackgroundTransparency=.055,BorderSizePixel=0,Visible=false})
+    round(card,20)
+    local rim=make("UIStroke",card,{Thickness=1.2,Transparency=.28})
+    local scale=make("UIScale",card,{Scale=fit()})
+    local heading=label(card,"",15,U(19,8),U(244,34));heading.TextXAlignment=Enum.TextXAlignment.Left
+    local close=button(card,"×",U(285,8),U(36,34));close.TextSize=20
+    local canvas=make("Frame",card,{Position=U(12,48),Size=U(308,242),BorderSizePixel=0,BackgroundColor3=C(24,36,55),ClipsDescendants=true})
+    round(canvas,14)
+    local wash=make("UIGradient",canvas,{Rotation=65})
+    for i=1,3 do
+        local size=82+i*55
+        local ring=make("Frame",canvas,{AnchorPoint=Vector2.new(.5,.5),Position=UDim2.fromScale(.5,.5),Size=U(size,size),BackgroundTransparency=1})
+        round(ring,150);make("UIStroke",ring,{Color=white,Transparency=.89+.016*i,Thickness=1})
+    end
+    local view=make("ViewportFrame",canvas,{Size=UDim2.fromScale(1,1),BackgroundTransparency=1,Active=true,
+        Ambient=C(190,197,213),LightColor=C(255,251,242),LightDirection=V(-.4,-.9,-1)})
+    local camera=make("Camera",view,{FieldOfView=36})
+    view.CurrentCamera=camera
+    local world=make("WorldModel",view,{Name="ItemStage"})
+    local help=label(canvas,"",12,U(12,88),U(284,66));help.TextWrapped=true;help.Visible=false
+    local prev=button(card,"‹",U(14,300),U(42,40));prev.TextSize=21
+    local nextHand=button(card,"›",U(276,300),U(42,40));nextHand.TextSize=21
+    local mode=label(card,"",13,U(60,296),U(212,25))
+    local hint=label(card,"Поверни мышью или пальцем",11,U(48,319),U(236,19));hint.TextColor3=C(181,196,217)
+    local item,side,drag,start,yaw,pitch,distance,rest,basis,opened
+    local function destroy()
+        if item then item:Destroy();item=nil end
+        drag=nil;start=nil
+    end
+    local function stop()card.Visible=false;destroy()end
+    local function display(which)
+        destroy()
+        local pair=itemsInHands()
+        side=which==0 and (pair[1] and 1 or pair[2] and 2 or 1) or which
+        local src=pair[side]
+        heading.Text="Осмотр предмета"
+        mode.Text=side==1 and "Правая рука" or "Левая рука"
+        help.Visible=true;help.Text="Предмет не виден. Возьми его в руку или переключи вид камеры."
+        yaw=-.35;pitch=.12;rest=0;opened=0
+        if not src then return end
+        local obj=src.main
+        local name=player:GetAttribute(side==1 and "heldItemId" or "offhandItemId")
+        if type(name)~="string" or name=="" then name=src.source.Name end
+        name=name:gsub("@.*",""):gsub("^item(%u)","%1"):gsub("_"," "):gsub("(%l)(%u)","%1 %2")
+        heading.Text=name:sub(1,1):upper()..name:sub(2)
+        item=make("Model",world,{Name="Preview"})
+        local base=obj.CFrame
+        local count=0
+        for _,p in ipairs(src.parts)do
+            local ok,copy=pcall(function()return p:Clone()end)
+            if ok and copy then
+                -- Retain only visual children before the copy enters the preview.
+                for _,q in ipairs(copy:GetDescendants())do
+                    if q.Name=="LucidGlint" or not (q:IsA("DataModelMesh") or q:IsA("SurfaceAppearance") or q:IsA("Decal") or q:IsA("Texture")) then
+                        q:Destroy()
+                    end
+                end
+                copy.Anchored=true;copy.CanCollide=false;copy.CanQuery=false;copy.CanTouch=false
+                copy.LocalTransparencyModifier=0
+                copy.CFrame=base:ToObjectSpace(p.CFrame)
+                copy.Parent=item
+                count=count+1
+            end
+        end
+        if count==0 then destroy();help.Text="Модель недоступна для копирования.";return end
+        local bounds,size=item:GetBoundingBox()
+        item.WorldPivot=cf(bounds.Position)
+        basis=cf()
+        if size.X<size.Y and size.X<size.Z then basis=rot(0,pi/2,0)
+        elseif size.Y<size.Z and size.Y<size.X then basis=rot(pi/2,0,0)end
+        distance=math.max(.04,size.Magnitude*.55)/math.sin(math.rad(camera.FieldOfView*.5))
+        help.Visible=false
+    end
+    local function toggle()
+        if not opt.enabled then return end
+        if card.Visible then stop();return end
+        panel.Visible=false;launch.Visible=true
+        card.Visible=true
+        local ok,err=pcall(display,opt.side)
+        if not ok then stop();warn("[LUCID] Inspect",err)end
+    end
+    local function swap()
+        if card.Visible then display(side==1 and 2 or 1) end
+    end
+    connect(close.Activated,stop);connect(open.Activated,toggle)
+    connect(prev.Activated,swap);connect(nextHand.Activated,swap)
+    action("Осмотреть предмет",toggle)
+    connect(Input.InputBegan,function(input,processed)
+        if not opt.enabled or not screen.Enabled or Input:GetFocusedTextBox()then return end
+        if input.KeyCode==Enum.KeyCode.Escape and card.Visible then stop()
+        elseif not processed and input.KeyCode==Enum.KeyCode[opt.key] then toggle()end
+    end)
+    connect(view.InputBegan,function(input)
+        local k=input.UserInputType
+        if card.Visible and (k==Enum.UserInputType.MouseButton1 or k==Enum.UserInputType.Touch)then
+            drag=input;start=input.Position
+        end
+    end)
+    connect(Input.InputChanged,function(input)
+        if not drag or not item or not start then return end
+        if drag==input or (drag.UserInputType==Enum.UserInputType.MouseButton1 and input.UserInputType==Enum.UserInputType.MouseMovement) then
+            local d=input.Position-start;start=input.Position
+            yaw=yaw+d.X*.017;pitch=math.clamp(pitch+d.Y*.013,-1.45,1.45);rest=1.7
+        end
+    end)
+    connect(Input.InputEnded,function(input)
+        if drag==input or input.UserInputType==Enum.UserInputType.MouseButton1 then drag=nil;start=nil end
+    end)
+    m.tick=function(dt)
+        if not card.Visible then return end
+        if panel.Visible or not screen.Enabled then stop();return end
+        opened=math.min(1,opened+dt*5)
+        local size=hud.AbsoluteSize
+        scale.Scale=math.max(.3,math.min(fit(),(size.X-18)/332,(size.Y-20)/354))*(1-.09*(1-opened)^3)
+        if not item then return end
+        rest=math.max(0,rest-dt)
+        if not drag and rest==0 then yaw=yaw+dt*opt.turn end
+        item:PivotTo(rot(pitch,yaw,0)*basis)
+        camera.CFrame=cf(0,0,distance*(1+.25*(1-opened)^3)/opt.zoom)
+    end
+    m.stop=stop
+    m.change=function()
+        stop();open.Visible=opt.touch
+        rim.Color=accent();open.TextColor3=accent();mode.TextColor3=accent()
+        wash.Color=ColorSequence.new(accent():Lerp(white,.72),C(67,83,120))
+        m.note=opt.key.." · осмотр и вращение предмета"
+    end
+end)
+end
 
 end
 
