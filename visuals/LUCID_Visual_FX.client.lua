@@ -225,7 +225,7 @@ local themes={
     Paper={C(232,238,244),C(205,216,230),C(26,35,47)},Mist={C(26,44,55),C(40,67,80),white},
     Retro={C(42,31,29),C(76,51,42),C(255,227,180)}
 }
-local launch=button(screen," LUCID FX 2",U(12,68),U(108,37))
+local launch=button(screen," LUCID FX 3",U(12,68),U(108,37))
 local jewel=make("Frame",launch,{Size=U(8,8),Position=U(11,14),Rotation=45,BorderSizePixel=0});round(jewel,2)
 local launchRim=make("UIStroke",launch,{ApplyStrokeMode=Enum.ApplyStrokeMode.Border,Transparency=.56})
 local groupOf={Hotbar=2,Scoreboard=2,Crosshair=2,Keystrokes=2,DynamicIsland=2,TargetHUD=2,PotionHUD=2,
@@ -789,7 +789,7 @@ end
 m.change,m.stop,m.tick=onChange,onStop,onTick
 end)
 
-install("Wings","Wings","Заменяет надетые элитры · вид от третьего лица",function(m,opt,hud,accent,option,action)
+install("Wings","Wings","Крылья с элитрами и без · от третьего лица",function(m,opt,hud,accent,option,action)
 local onChange,onStop,onTick
 option("style","Стиль",{"Angel","Moth","Dragon","Ribbon","Crystal","Solar"},"Moth",{"Ангел","Мотылёк","Дракон","Ленты","Кристалл","Солнечные"})
 option("size","Размах",{.75,1,1.35,1.65},1)
@@ -809,7 +809,7 @@ local function mask(p)
     if masked[p] then return end
     local key,hidden
     if p:IsA("BasePart") or p:IsA("Decal") then
-        key,hidden="LocalTransparencyModifier",1
+        key,hidden="Transparency",1
     elseif p:IsA("SurfaceGui") then
         key,hidden="Enabled",false
     else return end
@@ -818,6 +818,7 @@ local function mask(p)
 end
 local function watch(folder)
     if not folder then return end
+    mask(folder)
     table.insert(listeners,folder.DescendantAdded:Connect(mask))
     table.insert(listeners,folder.DescendantRemoving:Connect(restore))
     for _,p in ipairs(folder:GetDescendants()) do mask(p) end
@@ -839,31 +840,56 @@ end
 onChange=clear;onStop=clear
 local function equipmentFolders(owner)
     if not owner then return nil,nil end
-    return owner:FindFirstChild("Wings"),owner:FindFirstChild("Cape")
+    return owner:FindFirstChild("Wings",true),owner:FindFirstChild("Cape",true)
 end
-local function findNative(body,dt)
+local function findNative(body,torso,dt)
     local eq=read("equipment","findEquipmentModel",player)
-    if typeof(eq)=="Instance" then return equipmentFolders(eq) end
-    local wings,cloak=equipmentFolders(body)
-    if wings or cloak then return wings,cloak end
+    local wings,cloak
+    if typeof(eq)=="Instance" then wings,cloak=equipmentFolders(eq) end
+    if wings and cloak then return wings,cloak end
     scan=scan-dt
     if scan>0 then
-        return native and native.Parent and native,cape and cape.Parent and cape
+        return wings or (native and native.Parent and native),cloak or (cape and cape.Parent and cape)
     end
-    scan=.12
+    scan=.1
+    local function collect(owner)
+        local a,b=equipmentFolders(owner)
+        wings=wings or a
+        cloak=cloak or b
+    end
+    collect(body)
+    if player.Character~=body then collect(player.Character) end
     local group=workspace:FindFirstChild("CharacterEquipment")
-    if not group then return nil,nil end
+    if not group or (wings and cloak) then return wings,cloak end
     local function ours(p)
-        return p and (p:IsDescendantOf(body) or (player.Character and p:IsDescendantOf(player.Character)))
+        return p and (p==torso or (body and p:IsDescendantOf(body))
+            or (player.Character and p:IsDescendantOf(player.Character)))
     end
+    local closest,best,second=nil,math.huge,math.huge
     for _,owner in ipairs(group:GetChildren()) do
         if owner:FindFirstChild("Wings") or owner:FindFirstChild("Cape") then
+            local distance=math.huge
             for _,w in ipairs(owner:GetDescendants()) do
-                if w:IsA("Weld") and (ours(w.Part0) or ours(w.Part1)) then return equipmentFolders(owner) end
+                if w:IsA("JointInstance") or w:IsA("WeldConstraint") then
+                    if ours(w.Part0) or ours(w.Part1) then
+                        collect(owner)
+                        if wings and cloak then return wings,cloak end
+                        break
+                    end
+                    -- The rendered Body may be separate from Player.Character.
+                    for _,p in pairs({w.Part0,w.Part1}) do
+                        if p.Name=="Torso" and p.Parent and p.Parent.Name=="Body" then
+                            distance=math.min(distance,(p.Position-torso.Position).Magnitude)
+                        end
+                    end
+                end
             end
+            if distance<best then second=best;best=distance;closest=owner
+            elseif distance<second then second=distance end
         end
     end
-    return nil,nil
+    if not wings and not cloak and best<.75 and second>best+.35 then collect(closest) end
+    return wings,cloak
 end
 local sides={-1,1}
 local function build()
@@ -1068,22 +1094,16 @@ local function build()
     end
 end
 onTick=function(dt)
-    local item=player:GetAttribute("armorChest")
     local body=char()
     if body~=lastBody and model then clear() end
     local cam=workspace.CurrentCamera
     local torso=bodyPart("Torso")
-    if not body or not torso or not cam or read("cam","isFirstPerson")
-        or (cam.CFrame.Position-torso.Position).Magnitude<2
-        or (item~=nil and not tostring(item):match("^glider@") and item~="glider") then
+    if not torso or not cam or read("cam","isFirstPerson")
+        or (cam.CFrame.Position-torso.Position).Magnitude<2 then
         if model then clear() end
         return
     end
-    local folder,cloak=findNative(body,dt)
-    if not folder and not item then
-        if model then clear() end
-        return
-    end
+    local folder,cloak=findNative(body,torso,dt)
     lastBody=body
     if not model then build() end
     local flying=read("move","isGliding")
