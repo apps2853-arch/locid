@@ -225,7 +225,7 @@ local themes={
     Paper={C(232,238,244),C(205,216,230),C(26,35,47)},Mist={C(26,44,55),C(40,67,80),white},
     Retro={C(42,31,29),C(76,51,42),C(255,227,180)}
 }
-local launch=button(screen,"  LUCID   FX",U(12,68),U(108,37))
+local launch=button(screen," LUCID FX 2",U(12,68),U(108,37))
 local jewel=make("Frame",launch,{Size=U(8,8),Position=U(11,14),Rotation=45,BorderSizePixel=0});round(jewel,2)
 local launchRim=make("UIStroke",launch,{ApplyStrokeMode=Enum.ApplyStrokeMode.Border,Transparency=.56})
 local groupOf={Hotbar=2,Scoreboard=2,Crosshair=2,Keystrokes=2,DynamicIsland=2,TargetHUD=2,PotionHUD=2,
@@ -795,7 +795,8 @@ option("style","Стиль",{"Angel","Moth","Dragon","Ribbon","Crystal","Solar"}
 option("size","Размах",{.75,1,1.35,1.65},1)
 option("speed","Анимация",{.5,1,1.8},1)
 local model,previous,time,speed,lift=nil,nil,0,0,0
-local native,added,removed,lastBody
+local native,cape,lastBody
+local listeners={}
 local masked={}
 local spread,arrival,scan=0,0,0
 local function restore(p)
@@ -815,16 +816,20 @@ local function mask(p)
     masked[p]={key=key,value=p[key],hidden=hidden}
     p[key]=hidden
 end
-local function bindNative(folder)
-    if folder==native then return end
-    if added then added:Disconnect();removed:Disconnect();added=nil;removed=nil end
+local function watch(folder)
+    if not folder then return end
+    table.insert(listeners,folder.DescendantAdded:Connect(mask))
+    table.insert(listeners,folder.DescendantRemoving:Connect(restore))
+    for _,p in ipairs(folder:GetDescendants()) do mask(p) end
+end
+local function bindNative(folder,cloak)
+    if folder==native and cloak==cape then return end
+    for _,c in ipairs(listeners) do c:Disconnect() end
+    table.clear(listeners)
     for p in pairs(masked) do restore(p) end
-    native=folder
-    if folder then
-        added=folder.DescendantAdded:Connect(mask)
-        removed=folder.DescendantRemoving:Connect(restore)
-        for _,p in ipairs(folder:GetDescendants()) do mask(p) end
-    end
+    native,cape=folder,cloak
+    watch(native)
+    watch(cape)
 end
 local function clear()
     bindNative(nil)
@@ -832,35 +837,33 @@ local function clear()
     previous=nil;speed=0;lift=0;spread=0;arrival=0;scan=0;lastBody=nil
 end
 onChange=clear;onStop=clear
-local function wingFolder(owner)
-    local f=owner and owner:FindFirstChild("Wings")
-    if f and f:IsA("Folder") then return f end
+local function equipmentFolders(owner)
+    if not owner then return nil,nil end
+    return owner:FindFirstChild("Wings"),owner:FindFirstChild("Cape")
 end
 local function findNative(body,dt)
     local eq=read("equipment","findEquipmentModel",player)
-    if typeof(eq)=="Instance" then return wingFolder(eq) end
-    local direct=wingFolder(body) or wingFolder(player.Character)
-    if direct then return direct end
-    -- Equipment models share a name. Only accept welds to our own rig.
+    if typeof(eq)=="Instance" then return equipmentFolders(eq) end
+    local wings,cloak=equipmentFolders(body)
+    if wings or cloak then return wings,cloak end
     scan=scan-dt
     if scan>0 then
-        if native and native:IsDescendantOf(workspace) then return native end
-        return nil
+        return native and native.Parent and native,cape and cape.Parent and cape
     end
-    scan=.15
+    scan=.12
     local group=workspace:FindFirstChild("CharacterEquipment")
-    if not group or not body then return end
+    if not group then return nil,nil end
     local function ours(p)
         return p and (p:IsDescendantOf(body) or (player.Character and p:IsDescendantOf(player.Character)))
     end
     for _,owner in ipairs(group:GetChildren()) do
-        local f=wingFolder(owner)
-        if f then
-            for _,w in ipairs(f:GetDescendants()) do
-                if w:IsA("Weld") and (ours(w.Part0) or ours(w.Part1)) then return f end
+        if owner:FindFirstChild("Wings") or owner:FindFirstChild("Cape") then
+            for _,w in ipairs(owner:GetDescendants()) do
+                if w:IsA("Weld") and (ours(w.Part0) or ours(w.Part1)) then return equipmentFolders(owner) end
             end
         end
     end
+    return nil,nil
 end
 local sides={-1,1}
 local function build()
@@ -1076,8 +1079,8 @@ onTick=function(dt)
         if model then clear() end
         return
     end
-    local folder=findNative(body,dt)
-    if not folder then
+    local folder,cloak=findNative(body,dt)
+    if not folder and not item then
         if model then clear() end
         return
     end
@@ -1095,7 +1098,7 @@ onTick=function(dt)
     b[1]=origin
     for index,side in ipairs(sides)do
         local stroke=sin(time)
-        local fold=.32+speed*.18+stroke*(opt.style=="Moth" and .31 or .145)+.63*(1-arrival)^2-.27*spread
+        local fold=.21+speed*.10+stroke*(opt.style=="Moth" and .24 or .145)+.74*(1-arrival)^2-.22*spread
         local hinge=origin*cf(side*.15,0,.04)*rot(0,-side*fold,side*(.075*stroke+.14*lift+.23*spread-.34*(1-arrival)^2))
         local joint=hinge*cf(side*1.25*z,.95*z,0)
         b[index*2]=hinge
@@ -1113,7 +1116,7 @@ onTick=function(dt)
         end
     end
     model.flush()
-    bindNative(folder)
+    bindNative(folder,cloak)
     for p,state in pairs(masked) do
         if p[state.key]~=state.hidden then
             state.value=p[state.key]
@@ -1421,6 +1424,7 @@ local function hands(want,every)
     local right=read("inv","getHandStack_5","main") or read("inv","getSelectedStack")
     local left=read("inv","getOffhandStack_5") or read("inv","getHandStack_5","offhand")
     local idL,idR=stackKey(left),stackKey(right)
+    if idL=="" then idL=norm(player:GetAttribute("offhandItemId")) end
     local modelL,modelR=modelKey(left),modelKey(right)
     local function use(o,side)
         local stack=right
@@ -1434,7 +1438,10 @@ local function hands(want,every)
             end
         end
     end
-    if shown and shown~=vm then use(shown,1)end
+    if shown and shown~=vm then
+        local key=norm(shown.Name):gsub("^item","")
+        use(shown,(idL~="" and key==idL and idR~=idL) and 2 or 1)
+    end
     if secondary then use(secondary,2)end
     if not vm then return end
     local function visit(parent,inherited,depth,insideArm)
@@ -1477,12 +1484,20 @@ local function hands(want,every)
     visit(vm,nil,1)
 end
 
+-- Rebuild the first offhand binding once after the viewmodel settles.
+local settled=setmetatable({},{__mode="k"})
 local function rescan()
     local desired,count={},0
     local function want(o,weapon,side)
         if not o or desired[o] or (o:IsA("BasePart") and not visible(o)) or count>=(mobile and 7 or 10) then return end
         count+=1;desired[o]=true
         local rec=map[o]
+        if side==2 and weapon and patterns[opt.style] and not settled[o] then
+            if rec and rec.rebindAt and clock>=rec.rebindAt and #rec.tiles>0 then
+                settled[o]=true
+                rec.invalid=true
+            end
+        end
         if rec and rec.empty then
             local sample=o:IsA("BasePart") and o or o:FindFirstChildWhichIsA("BasePart",true)
             if sample and visible(sample) then rec.invalid=true end
@@ -1492,6 +1507,7 @@ local function rescan()
         end
         if not map[o] then enroll(o,weapon)end
         local active=map[o]
+        if side==2 and not settled[o] and not active.rebindAt then active.rebindAt=clock+.65 end
         active.side=side or (weapon and 3 or 4)
         active.rank=count
         active.offset=weapon and 0 or count*.074
