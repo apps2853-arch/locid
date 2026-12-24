@@ -137,9 +137,9 @@ local function read(key,method,...)
         if ok then return a,b,c end
     end
 end
-local dirs={Client={body="PlayerBodies",cam="CameraController",move="MovementController_5",view="ViewmodelController",
+local dirs={Client={equipment="CharacterEquipment",body="PlayerBodies",cam="CameraController",move="MovementController_5",view="ViewmodelController",
     fx="ActiveEffects",entity="EntityRenderer",combat="CombatController_5",inv="InventoryController_5",glint="GlintRenderer"},
-    Shared={items="ItemLookup",cfg="Config",pot="PotionEffects",prop="PropertyValues"}}
+    Shared={notice="Network",sounds="SoundIds",items="ItemLookup",cfg="Config",pot="PotionEffects",prop="PropertyValues"}}
 local loading={}
 local function discover()
     for d,files in pairs(dirs) do
@@ -225,14 +225,14 @@ local themes={
     Paper={C(232,238,244),C(205,216,230),C(26,35,47)},Mist={C(26,44,55),C(40,67,80),white},
     Retro={C(42,31,29),C(76,51,42),C(255,227,180)}
 }
-local launch=button(screen," LUCID FX 4",U(12,68),U(108,37))
+local launch=button(screen," LUCID FX 5",U(12,68),U(108,37))
 local jewel=make("Frame",launch,{Size=U(8,8),Position=U(11,14),Rotation=45,BorderSizePixel=0});round(jewel,2)
 local launchRim=make("UIStroke",launch,{ApplyStrokeMode=Enum.ApplyStrokeMode.Border,Transparency=.56})
 local groupOf={Hotbar=2,Scoreboard=2,Crosshair=2,Keystrokes=2,DynamicIsland=2,TargetHUD=2,PotionHUD=2,
-    ChinaHat=3,Wings=3,EnchantGlint=3,
+    ChinaHat=3,Wings=3,EnchantGlint=3,TotemCubes=3,ArmorBreak=3,Streamer=4,
     GUIStyles=4,CustomFont=4}
 local initials={Hotbar="HB",Scoreboard="SB",Crosshair="CH",Keystrokes="KS",DynamicIsland="DI",TargetHUD="TG",PotionHUD="FX",
-    ChinaHat="HT",Wings="WG",EnchantGlint="GL",
+    ChinaHat="HT",Wings="WG",EnchantGlint="GL",TotemCubes="TC",ArmorBreak="AB",Streamer="SM",
     GUIStyles="UI",CustomFont="Aa"}
 local defaultColors={ChinaHat=2,Wings=6,EnchantGlint=2}
 local function paint(id)
@@ -457,7 +457,7 @@ local function install(id,title,group,fn)
         count+=1;local b=button(panelPage,text,U(0,0),UDim2.new(1,-5,0,38));b.LayoutOrder=count
         connect(b.Activated,cb);return b
     end
-    if id~="CustomFont" then option("color","Цвет",{1,2,3,4,5,6,7,8},opt.color,hues) end
+    if id~="CustomFont" and id~="Streamer" then option("color","Цвет",{1,2,3,4,5,6,7,8},opt.color,hues) end
     fn(m,opt,hud,accent,option,action)
     m.switch=action("Включить / выключить",toggle);m.lastColor=paint(id)
     if m.change then m.change() end
@@ -2171,6 +2171,572 @@ onTick=function(dt)if dirty then elapsed+=dt;if elapsed>.5 then dirty=false;elap
 
 m.change,m.stop,m.tick=onChange,onStop,onTick
 end)
+-- Streamer Mode changes rendered labels only. Never rewrite input or outgoing chat.
+install("Streamer","Streamer Mode","Локальные псевдонимы · F8 / касание тремя пальцами",function(m,opt,hud,accent,option,action)
+    opt.enabled=false
+    option("others","Другие игроки",{true,false},true,{"Player 01…","Оригинал"})
+    option("friends","Друзья",{"alias","show","friend"},"alias",{"Как все","Оригинал","Друг 01…"})
+    option("chat","Чат Roblox",{true,false},true,{"Скрыть","Оставить"})
+    option("list","Таб Roblox",{true,false},true,{"Скрыть","Оставить"})
+    option("key","Скрыть FX",{"F8","F7","F6","Home","End"},"F8")
+    local row=action("Мой ник",function()end)
+    row.TextXAlignment=Enum.TextXAlignment.Left;row.Text="   Мой ник"
+    local box=make("TextBox",row,{Position=UDim2.fromScale(.39,.1),Size=UDim2.fromScale(.59,.8),
+        BackgroundColor3=C(26,35,49),TextColor3=white,ClearTextOnFocus=false,Text="Donka",
+        Font=Enum.Font.GothamMedium,TextSize=13,PlaceholderText="Donka",TextTruncate=Enum.TextTruncate.AtEnd})
+    round(box,7)
+    local selfName="Donka"
+    local tracked,events,original={}, {}, {}
+    local ids,friend,aliases,phrases,history={}, {}, {}, {}, {}
+    local serial,hidden,active,updateNames=0,false,false,false
+    local starter=game:GetService("StarterGui")
+    local function listen(signal,fn) table.insert(events,signal:Connect(fn)) end
+    local function setHidden(v)
+        if hidden==v then return end
+        hidden=v;screen.Enabled=not v;sight.Enabled=not v
+    end
+    local function core(which,hide)
+        pcall(function()
+            if hide then
+                if original[which]==nil then original[which]=starter:GetCoreGuiEnabled(which) end
+                starter:SetCoreGuiEnabled(which,false)
+            elseif original[which]~=nil then
+                starter:SetCoreGuiEnabled(which,original[which]);original[which]=nil
+            end
+        end)
+    end
+    local function assign(p)
+        if p~=player and not ids[p.UserId] then serial=serial+1;ids[p.UserId]=serial end
+        if p~=player and friend[p.UserId]==nil and opt.friends~="alias" then
+            friend[p.UserId]=false
+            task.spawn(function()
+                local ok,v=pcall(function()return player:IsFriendsWith(p.UserId)end)
+                if ok then friend[p.UserId]=v;updateNames=true end
+            end)
+        end
+        updateNames=true
+    end
+    local function rebuild()
+        aliases={};phrases={}
+        local function put(name,value)
+            if name and #name>0 then aliases[name:lower()]=value end
+        end
+        for _,p in ipairs(Players:GetPlayers())do
+            assign(p)
+            history[p.UserId]={Name=p.Name,DisplayName=p.DisplayName,UserId=p.UserId,nick=p:GetAttribute("nametagName")}
+        end
+        for _,p in pairs(history)do
+            local number=ids[p.UserId] or 0
+            local replacement=opt.others and string.format("Player %02d",number) or nil
+            if friend[p.UserId] then
+                if opt.friends=="friend" then replacement=string.format("Друг %02d",number)
+                elseif opt.friends=="show" then replacement=nil end
+            end
+            if p.UserId==player.UserId then replacement=selfName end
+            if replacement then
+                put(p.Name,replacement);put(p.DisplayName,replacement)
+                local nick=p.nick
+                if type(nick)=="string" then put(nick,replacement) end
+            end
+        end
+        put(player.Name,selfName);put(player.DisplayName,selfName)
+        for name,value in pairs(aliases) do
+            if name:find("%s") then phrases[#phrases+1]={name,value} end
+        end
+        table.sort(phrases,function(a,b)return #a[1]>#b[1]end)
+        updateNames=false
+    end
+    local function maskText(s,rich)
+        if s=="" then return s end
+        local function word(t)return aliases[t:lower()] or t end
+        local function plain(t)
+            if #phrases==0 then return (t:gsub("[%w_\128-\255]+",word)) end
+            local lower=t:lower()
+            local at,last,alias
+            for _,pair in ipairs(phrases)do
+                local i,j=lower:find(pair[1],1,true)
+                if i and (not at or i<at) then at,last,alias=i,j,pair[2] end
+            end
+            if at then
+                return t:sub(1,at-1):gsub("[%w_\128-\255]+",word)..alias..plain(t:sub(last+1))
+            end
+            return (t:gsub("[%w_\128-\255]+",word))
+        end
+        if not rich or not s:find("<",1,true) then return plain(s) end
+        local out,i={},1
+        for a,b in s:gmatch("()<[^>]*>()")do
+            out[#out+1]=plain(s:sub(i,a-1));out[#out+1]=s:sub(a,b-1);i=b
+        end
+        out[#out+1]=plain(s:sub(i))
+        return table.concat(out)
+    end
+    local function apply(o,r)
+        local value=o[r.key]
+        if value~=r.written then r.raw=value end
+        local nextValue=r.raw
+        if r.key=="Text" then nextValue=maskText(r.raw,o.RichText)
+        elseif r.raw:find("rbxthumb://",1,true) and r.raw:find("Avatar",1,true) then nextValue="" end
+        r.written=nextValue
+        if value~=nextValue then o[r.key]=nextValue end
+    end
+    local function forget(o)
+        local r=tracked[o]
+        if not r then return end
+        tracked[o]=nil;r.change:Disconnect();r.remove:Disconnect()
+        if o[r.key]==r.written and r.raw~=r.written then o[r.key]=r.raw end
+    end
+    local function track(o)
+        if not active or tracked[o] or o:IsDescendantOf(panel) then return end
+        local key
+        if o:IsA("TextLabel") or o:IsA("TextButton") then key="Text"
+        elseif o:IsA("ImageLabel") or o:IsA("ImageButton") then key="Image" else return end
+        local r={key=key,raw=o[key]}
+        tracked[o]=r
+        r.change=o:GetPropertyChangedSignal(key):Connect(function()
+            if tracked[o]==r and o[key]~=r.written then apply(o,r) end
+        end)
+        r.remove=o.AncestryChanged:Connect(function()
+            if not o:IsDescendantOf(pg) and not o:IsDescendantOf(workspace) then forget(o) end
+        end)
+        apply(o,r)
+    end
+    local function candidate(o)
+        if o:IsA("GuiObject") and o:FindFirstAncestorWhichIsA("BillboardGui") then track(o) end
+    end
+    local function refresh()
+        rebuild()
+        for o,r in pairs(tracked)do apply(o,r) end
+        core(Enum.CoreGuiType.Chat,opt.chat);core(Enum.CoreGuiType.PlayerList,opt.list)
+        m.note="Скрыть FX · "..opt.key.." / три пальца"
+    end
+    local function stop()
+        active=false;setHidden(false)
+        for _,c in ipairs(events)do c:Disconnect()end
+        table.clear(events)
+        for o in pairs(tracked)do forget(o)end
+        core(Enum.CoreGuiType.Chat,false);core(Enum.CoreGuiType.PlayerList,false)
+    end
+    connect(box.FocusLost,function()
+        local value=box.Text:gsub("[%c<>]",""):match("^%s*(.-)%s*$")
+        if value=="" or #value>64 then value="Donka" end
+        selfName=value;box.Text=value;updateNames=true
+    end)
+    m.change=function()
+        if not opt.enabled then stop();return end
+        refresh()
+        if active then return end
+        active=true
+        listen(Players.PlayerAdded,function(p)assign(p);refresh()end)
+        listen(pg.DescendantAdded,track)
+        listen(workspace.DescendantAdded,candidate)
+        listen(Input.InputBegan,function(i)
+            if not Input:GetFocusedTextBox() and i.KeyCode==Enum.KeyCode[opt.key] then setHidden(not hidden) end
+        end)
+        listen(Input.TouchTap,function(points)if #points==3 then setHidden(not hidden)end end)
+        for _,o in ipairs(pg:GetDescendants())do track(o)end
+        for _,o in ipairs(workspace:GetDescendants())do candidate(o)end
+    end
+    m.tick=function()if updateNames then refresh() end end
+    m.stop=stop
+end)
+-- Local visual overlays. The game retains ownership of every rig and armor part.
+do
+local slots={"armorHead","armorChest","armorLegs","armorFeet"}
+local function partSlot(name)
+    local s=name:lower()
+    if s:find("head") or s:find("helmet") then return 1 end
+    if s:find("boot") or s:find("foot") or s:find("feet") then return 4 end
+    if s:find("leg") or s:find("pants") then return 3 end
+    if s:find("torso") or s:find("chest") or s:find("arm$") or s:find("body") then return 2 end
+end
+local function modelOf(o)
+    if type(o)=="table" then o=o.model or o.body or o.rig end
+    if typeof(o)=="Instance" and o.Parent then
+        if o:IsA("BasePart") then o=o.Parent end
+        if o==workspace or o==workspace:FindFirstChild("Bodies") then return end
+        if o:IsA("Model") or o:IsA("Folder") then return o end
+    end
+end
+local function bodyOf(p,e)
+    local body=p and modelOf(read("body","getBody",p))
+    if body then return body end
+    if e then
+        local h=e.highlight
+        local a=(typeof(h)=="Instance" and h:IsA("Highlight") or type(h)=="table") and h.Adornee
+        body=modelOf(a) or modelOf(e.visualModel) or modelOf(e.rig) or modelOf(e.character) or modelOf(e.model)
+    end
+    return body or (p and p.Character)
+end
+local function ownerOf(e)
+    if not e then return end
+    local p=read("entity","getEntityPlayer",e.id) or e.player
+    if type(p)=="number" then p=Players:GetPlayerByUserId(p)
+    elseif type(p)=="string" then p=Players:FindFirstChild(p) end
+    if typeof(p)=="Instance" and p:IsA("Player") then return p end
+end
+local function center(body)
+    return body and (body:FindFirstChild("Torso") or body:FindFirstChild("UpperTorso") or body:FindFirstChild("HumanoidRootPart") or body:FindFirstChild("Head"))
+end
+local function visibleBody(body)
+    local p=center(body)
+    local camera=workspace.CurrentCamera
+    if not camera or not p or not p:IsA("BasePart") or not p:IsDescendantOf(workspace) then return false end
+    local _,shown=camera:WorldToViewportPoint(p.Position)
+    return shown and (camera.CFrame.Position-p.Position).Magnitude<block()*28
+end
+local function segments(body,p,cover,slot,preview)
+    local pieces,limbs,plates={},{},{}
+    local function add(part,size,offset,index)
+        pieces[#pieces+1]={part=part,size=size,offset=offset or cf(),index=index}
+    end
+    if preview then
+        for _,t in ipairs({{1,0,1.52,1.05,1.05,1.05},{2,0,.24,1.13,1.46,.65},{2,-.89,.24,.55,1.46,.6},
+            {2,.89,.24,.55,1.46,.6},{3,-.31,-1.03,.59,1.02,.62},{3,.31,-1.03,.59,1.02,.62},
+            {4,-.31,-1.78,.6,.44,.67},{4,.31,-1.78,.6,.44,.67}}) do
+            if (not slot or t[1]==slot) and (cover~="Armor" or t[1]~=3) then
+                add(nil,V(t[4],t[5],t[6]),cf(t[2],t[3],0),t[1])
+            end
+        end
+        return pieces
+    end
+    if not body then return pieces end
+    for _,v in ipairs(body:GetChildren())do
+        if v:IsA("BasePart") and partSlot(v.Name) and v.Transparency<.99 and v.LocalTransparencyModifier<.99 then
+            limbs[#limbs+1]=v
+        end
+    end
+    local eq=p and read("equipment","findEquipmentModel",p)
+    local armor=typeof(eq)=="Instance" and eq:FindFirstChild("Armor",true) or body:FindFirstChild("Armor",true)
+    if armor and cover~="Body" and not slot then
+        for _,v in ipairs(armor:GetDescendants()) do
+            if v:IsA("BasePart") and v.Transparency<.99 and v.Size.Magnitude<block()*2.2 then
+                local nearest,dist=nil,math.huge
+                for _,q in ipairs(limbs) do
+                    local d=(q.Position-v.Position).Magnitude
+                    if d<dist then nearest,dist=q,d end
+                end
+                if nearest and dist<block()*.58 and v.Size.Magnitude>.25 then
+                    plates[nearest]=plates[nearest] or {}
+                    table.insert(plates[nearest],v)
+                end
+            end
+        end
+    end
+    for _,v in ipairs(limbs) do
+        local k=partSlot(v.Name)
+        local size=v.Size
+        local group=plates[v]
+        if slot then
+            if k==slot or (k==3 and slot==4) then
+                if k==3 and slot==4 then add(v,V(size.X,size.Y*.32,size.Z),cf(0,-size.Y*.34,0),slot)
+                else add(v,size,nil,k) end
+            end
+        elseif group and cover=="Armor" then
+            for _,a in ipairs(group)do add(a,a.Size,nil,k)end
+        elseif cover~="Armor" then
+            -- Enclose each limb including any offset armor pieces.
+            local lo,hi=-size*.5,size*.5
+            for _,a in ipairs(group or {}) do
+                local f=v.CFrame:ToObjectSpace(a.CFrame)
+                local r=a.Size*.5
+                local extent=f.RightVector:Abs()*r.X+f.UpVector:Abs()*r.Y+f.LookVector:Abs()*r.Z
+                lo=lo:Min(f.Position-extent);hi=hi:Max(f.Position+extent)
+            end
+            add(v,hi-lo,cf((lo+hi)*.5),k)
+        elseif p and p:GetAttribute(slots[k]) then
+            add(v,size*1.1,nil,k)
+        end
+    end
+    if #pieces==0 and cover=="Armor" then return segments(body,p,"Body",nil,false) end
+    return pieces
+end
+local function controller(m,opt,accent,breaking)
+    local live={}
+    local function remove(i)
+        local a=table.remove(live,i)
+        a.folder:Destroy()
+    end
+    local function stop()
+        while #live>0 do remove(#live) end
+    end
+    local function emit(body,p,slot,preview)
+        if not opt.enabled or not workspace.CurrentCamera then return end
+        if not preview and not visibleBody(body) then return end
+        local list=segments(body,p,opt.cover,slot,preview)
+        if #list==0 then return end
+        while #live>=(mobile and 1 or 2) do remove(1) end
+        local a={folder=make("Folder",workspace,{Name="Lucid"..m.id}),age=0,cells={},parts={},poses={},preview=preview}
+        table.insert(live,a)
+        local tone=opt.palette=="Custom" and opt.custom or paint("GUIStyles")
+        if opt.palette=="Material" then tone=accent() end
+        local limit=breaking and (mobile and 36 or 68) or (mobile and 160 or slowFrames and 230 or 420)
+        local step=opt.pixel
+        local count
+        repeat
+            count=0
+            for _,g in ipairs(list)do
+                local s=g.size
+                g.x=math.clamp(math.floor(s.X/step+.5),1,16)
+                g.y=math.clamp(math.floor(s.Y/step+.5),1,16)
+                g.z=math.clamp(math.floor(s.Z/step+.5),1,16)
+                count=count+g.x*g.y*g.z-math.max(0,g.x-2)*math.max(0,g.y-2)*math.max(0,g.z-2)
+            end
+            step=step*1.12
+        until count<=limit or step>5
+        local rand=Random.new()
+        local cam=workspace.CurrentCamera.CFrame
+        for _,g in ipairs(list)do
+            local s=g.size+V(.1,.1,.1)
+            local dx,dy,dz=s.X/g.x,s.Y/g.y,s.Z/g.z
+            local initial=(g.part and g.part.CFrame or cam*cf(0,0,-6))*g.offset
+            for x=1,g.x do for y=1,g.y do for z=1,g.z do
+                if #a.cells<limit and (x==1 or y==1 or z==1 or x==g.x or y==g.y or z==g.z) then
+                    local pos=V((x-.5)*dx-s.X*.5,(y-.5)*dy-s.Y*.5,(z-.5)*dz-s.Z*.5)
+                    local seed=rand:NextNumber()
+                    local col=tone
+                    if opt.palette=="Gradient" then col=tone:Lerp(opt.custom,math.clamp((4-g.index+y/g.y)/4,0,1)) end
+                    local part=localPart(a.folder,V(dx,dy,dz)*(breaking and .77 or .994),col,Enum.Material.Neon)
+                    part.Transparency=1
+                    local vel=initial:VectorToWorldSpace(pos)*2.5+V(rand:NextNumber(-2,2),rand:NextNumber(1,4),rand:NextNumber(-2,2))
+                    local i=#a.cells+1
+                    a.cells[i]={group=g,offset=cf(pos),base=initial*cf(pos),seed=seed,velocity=vel,
+                        phase=seed*pi*2,level=(4-g.index+y/g.y)/4,spin=rand:NextNumber(-7,7)}
+                    a.parts[i]=part
+                    part.Color=col:Lerp(seed<.32 and black or white,.08+seed*.24)
+                end
+            end end end
+        end
+    end
+    local function tick(dt,elapsed)
+        for i=#live,1,-1 do
+            local a=live[i]
+            a.age=a.age+(elapsed or dt)
+            local t=a.age/opt.duration
+            if t>=1 or not workspace.CurrentCamera then remove(i)
+            else
+                local anchor=workspace.CurrentCamera.CFrame*cf(0,0,-6)
+                for k,c in ipairs(a.cells)do
+                    local part=a.parts[k]
+                    local g=c.group
+                    local free=breaking and .07 or .63
+                    local f=math.max(0,(t-free)/(1-free))
+                    if f==0 then
+                        if a.preview then c.base=anchor*g.offset*c.offset
+                        elseif g.part and g.part.Parent then c.base=g.part.CFrame*g.offset*c.offset end
+                    end
+                    local pose=c.base
+                    if f>0 then
+                        local seconds=f*(breaking and .64 or .48)
+                        local offset=c.velocity*seconds+V(0,-10*seconds*seconds,0)
+                        if opt.exit=="Rise" then offset=V(0,f*(1+c.seed*1.5),0)
+                        elseif opt.exit=="Burst" then offset=c.velocity*seconds*1.8 end
+                        pose=(pose+offset)*rot(c.spin*seconds,c.phase*seconds,seconds*3)
+                    end
+                    a.poses[k]=pose
+                    local phase=opt.blink=="Wave" and c.level*7 or opt.blink=="Pulse" and 0 or c.phase
+                    local pulse=.5+.5*sin(a.age*16+phase)
+                    local alpha=breaking and .08 or .045+.43*pulse*pulse
+                    local appear=breaking and 1 or math.clamp((t-.085*c.seed)*24,0,1)
+                    part.Transparency=1-(1-alpha)*appear*(1-f*f)
+                end
+                workspace:BulkMoveTo(a.parts,a.poses,Enum.BulkMoveMode.FireCFrameChanged)
+            end
+        end
+    end
+    m.emit=emit;m.stop=stop;m.change=stop;m.tick=tick
+end
+local function configure(m,opt,accent,option,action,breaking)
+    if not breaking then
+        option("cover","Покрытие",{"Full","Armor","Body"},"Full",{"Полностью","Броня","Тело"})
+        option("scope","Показывать",{"Recent","Visible"},"Recent",{"Моя цель","Все в кадре"})
+        option("blink","Мерцание",{"Random","Wave","Pulse"},"Random",{"Искры","Волна","Пульс"})
+    else
+        option("confirm","Поломка",{"Check","Sound","Slot"},"Check",{"Звук / урон","Только звук","Любое снятие"})
+        option("demoSlot","Образец",{1,2,3,4},2,{"Шлем","Нагрудник","Поножи","Ботинки"})
+    end
+    option("pixel","Кубики",{.18,.26,.38},.26,{"Мелкие","Средние","Крупные"})
+    option("duration","Секунды",{.5,.8,1,1.3,1.6,2,2.5,3},breaking and .8 or 1.3)
+    option("exit","Финал",{"Fall","Rise","Burst"},"Fall",{"Осыпание","Вверх","Взрыв"})
+    option("palette","Палитра",{"Theme","Gradient","Custom","Material"},"Theme",{"Тема","Градиент","Свой HEX","Цвет модуля"})
+    opt.custom=C(211,142,255)
+    local row=action("HEX",function()end)
+    row.Text="   Свой HEX";row.TextXAlignment=Enum.TextXAlignment.Left
+    local input=make("TextBox",row,{Position=UDim2.fromScale(.39,.1),Size=UDim2.fromScale(.59,.8),
+        BackgroundColor3=C(26,35,49),TextColor3=opt.custom,Text="#D38EFF",TextSize=14,Font=Enum.Font.Code,ClearTextOnFocus=false})
+    round(input,6)
+    connect(input.FocusLost,function()
+        local value=input.Text:match("^#?(%x%x%x%x%x%x)$")
+        if value then opt.custom=Color3.fromHex(value) end
+        input.Text="#"..opt.custom:ToHex();input.TextColor3=opt.custom
+    end)
+    controller(m,opt,accent,breaking)
+    action("Предпросмотр",function()
+        if not opt.enabled then return end
+        panel.Visible=false;launch.Visible=true
+        m.emit(nil,nil,breaking and opt.demoSlot or nil,true)
+    end)
+end
+install("TotemCubes","Totem Cubes","Мерцание при срабатывании тотема",function(m,opt,hud,accent,option,action)
+    configure(m,opt,accent,option,action,false)
+end)
+install("ArmorBreak","Armor Break FX","Осколки при потере части брони",function(m,opt,hud,accent,option,action)
+    configure(m,opt,accent,option,action,true)
+end)
+local cubes,shards=all.TotemCubes,all.ArmorBreak
+local recent,seenAt,previous,signals={},{},{},{}
+local lastPop=setmetatable({},{__mode="k"})
+local function safeEmit(m,...)
+    local ok,err=pcall(m.emit,...)
+    if not ok then m.stop();warn("[LUCID FX] "..m.id,err)end
+end
+local function pop(p,e)
+    if dead or not cubes.opt.enabled or p==player or (e and (e.isLocal or e.isHidden or e.isInvisible or e.isVanished)) then return end
+    local body=bodyOf(p,e)
+    if not body or not visibleBody(body) or (p and p.Character==player.Character and player.Character) then return end
+    local now=time()
+    if cubes.opt.scope=="Recent" then
+        local id=e and e.id or (p and read("entity","getPlayerEntityId",p))
+        if now-math.max(recent[p] or -10,recent[id] or -10,recent[body] or -10)>.95 then return end
+    end
+    if now-(lastPop[body] or -1)<.38 then return end
+    lastPop[body]=now
+    safeEmit(cubes,body,p,nil,false)
+end
+local function fromId(id)
+    if dead or not cubes.opt.enabled then return end
+    if type(id)=="table" then id=id.entityId or id.id end
+    if type(id)~="number" or id==read("entity","getLocalEntityId") then return end
+    local e=read("entity","getEntityView",id)
+    if type(e)~="table" then e={id=id} end
+    pop(ownerOf(e),e)
+end
+-- Listen only for already-rendered game feedback. No client requests or changes to game handlers.
+local subscription,attempted
+local callback={fn=fromId}
+local function subscribe()
+    if attempted or not M.notice or type(M.notice.Connect)~="function" then return end
+    attempted=true
+    local box=callback
+    local ok,connection=pcall(M.notice.Connect,"server_totem_used",function(id)
+        if box.fn then pcall(box.fn,id) end
+    end)
+    if ok then subscription=connection end
+end
+local function soundMatch(value,id,depth)
+    if not value or not id or depth>3 then return false end
+    if type(value)=="table" then
+        for _,v in pairs(value)do if soundMatch(v,id,depth+1) then return true end end
+        return false
+    end
+    return tostring(value):match("%d+") == id
+end
+local function feedback(o)
+    if dead or not o.Parent then return end
+    local key=(o.Name.." "..tostring(o:GetAttribute("soundName") or "")):lower():gsub("[^%w]","")
+    local id=o:IsA("Sound") and o.SoundId:match("%d+")
+    local ids=M.sounds or {}
+    local totem=cubes.opt.enabled and (key:find("totemuse",1,true) or key:find("totempop",1,true) or key:find("totemburst",1,true) or key=="totem" or soundMatch(ids.totemUse,id,0))
+    local broken=shards.opt.enabled and (key:find("itembreak",1,true) or key:find("armorbreak",1,true) or soundMatch(ids.itemBreak,id,0))
+    if not totem and not broken then return end
+    local a=o.Parent
+    while a and a~=workspace and not (a:IsA("Attachment") or a:IsA("BasePart")) do a=a.Parent end
+    if not a or a==workspace then return end
+    local pos=a:IsA("Attachment") and a.WorldPosition or a.Position
+    local best,d,second=nil,math.huge,math.huge
+    for _,p in ipairs(Players:GetPlayers())do
+        local q=center(bodyOf(p))
+        if q and q:IsA("BasePart") then
+            local dist=(q.Position-pos).Magnitude
+            if dist<d then best,second,d=p,d,dist elseif dist<second then second=dist end
+        end
+    end
+    if not best or best==player or d>block()*1.35 or second-d<.18 then return end
+    if totem then pop(best,nil) else seenAt[best]=time() end
+end
+local function watchSound(o)
+    if signals[o] then return end
+    if o:IsA("Sound") then
+        signals[o]=o.Played:Connect(function()feedback(o)end)
+        if o.IsPlaying then task.defer(feedback,o)end
+    elseif o:IsA("ParticleEmitter") and o.Name:lower():find("totem",1,true) then
+        signals[o]=o:GetPropertyChangedSignal("Enabled"):Connect(function()if o.Enabled then feedback(o)end end)
+        task.defer(feedback,o)
+    end
+end
+local function unwatch(o)
+    if signals[o] then signals[o]:Disconnect();signals[o]=nil end
+end
+connect(workspace.DescendantAdded,watchSound)
+connect(workspace.DescendantRemoving,unwatch)
+local emitters=workspace:FindFirstChild("SoundEmitters")
+if emitters then for _,o in ipairs(emitters:GetDescendants())do watchSound(o)end end
+connect(Players.PlayerRemoving,function(p) previous[p]=nil;seenAt[p]=nil;recent[p]=nil end)
+local function monitor(p,now)
+    local body=bodyOf(p)
+    if not body or not visibleBody(body) then previous[p]=nil;return end
+    local state=previous[p]
+    if not state or state.body~=body then
+        state={body=body,missing={},hurt=-10}
+        previous[p]=state
+    end
+    local id=read("entity","getPlayerEntityId",p)
+    local e=id and read("entity","getEntityView",id)
+    local h=humanoid(body)
+    local hp=type(e)=="table" and tonumber(e.health) or (h and h.Health)
+    if hp and hp<=0 or type(e)=="table" and (e.isDead or e.isHidden or e.isInvisible or e.isVanished) then previous[p]=nil;return end
+    if hp and state.hp and hp<state.hp then state.hurt=now end
+    state.hp=hp
+    local pending=0
+    for k,key in ipairs(slots)do
+        local v=p:GetAttribute(key)
+        local on=type(v)=="string" and v~="" and v~="air" and v~="none"
+        if on then state.missing[k]=nil
+        elseif state[k] then state.missing[k]=now end
+        state[k]=on
+        if state.missing[k] then pending=pending+1 end
+    end
+    if pending>1 then table.clear(state.missing);return end
+    for k,t in pairs(state.missing) do
+        local mode=shards.opt.confirm
+        if now-t>.48 then state.missing[k]=nil
+        elseif now-t>=.1 and (mode=="Slot" or math.abs((seenAt[p] or -10)-t)<.38 or (mode=="Check" and math.abs(state.hurt-t)<.32)) then
+            state.missing[k]=nil
+            safeEmit(shards,body,p,k,false)
+        end
+    end
+end
+local last=0
+connect(Run.Heartbeat,function()
+    local now=time()
+    if now-last<.08 then return end
+    last=now
+    if cubes.opt.enabled then
+        subscribe()
+        local e=read("combat","getTargetedEntity_5",6)
+        cubes.note=M.combat and "Мерцание при срабатывании тотема" or "Без цели игры выбери «Все в кадре»"
+        if type(e)=="table" and e.id and not e.isHidden and not e.isInvisible then
+            recent[e.id]=now
+            local p=ownerOf(e)
+            if p then recent[p]=now end
+            local b=bodyOf(p,e)
+            if b then recent[b]=now end
+        end
+        for key,t in pairs(recent) do if now-t>1 then recent[key]=nil end end
+    end
+    if shards.opt.enabled then
+        for _,p in ipairs(Players:GetPlayers())do if p~=player then monitor(p,now) end end
+    else table.clear(previous) end
+end)
+local clean=cubes.stop
+cubes.stop=function()
+    if dead then
+        callback.fn=nil
+        if subscription then pcall(function()subscription:Disconnect()end) end
+        for o in pairs(signals)do unwatch(o)end
+    end
+    clean()
+end
+end
 connect(demo.Activated,function()
     panel.Visible=false;launch.Visible=true
     for _,id in ipairs({"TargetHUD","PotionHUD"})do
@@ -2206,7 +2772,7 @@ local function report()
         local count=0
         for _ in pairs(M) do count+=1 end
         local active=0;for _,f in ipairs(order)do if f.opt.enabled then active+=1 end end
-        info.Text=active.."/"..#order.." включено    /    "..(count>0 and ("Модули игры · "..count.."/13") or "Стандартный Roblox")
+        info.Text=active.."/"..#order.." включено    /    "..(count>0 and ("Модули игры · "..count.."/16") or "Стандартный Roblox")
     end
 end
 style();show(nil)
