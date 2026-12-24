@@ -1,4 +1,4 @@
--- LUCID / FX Minimal. LocalScript, StarterPlayerScripts.
+-- LUCID / FX Glass. LocalScript, StarterPlayerScripts.
 -- Local visuals only. Public client modules are optional, no client requests.
 local Players=game:GetService("Players")
 local player=Players.LocalPlayer
@@ -58,6 +58,66 @@ end
 local screen=make("ScreenGui",pg,{Name="LucidVisualV2",ResetOnSpawn=false,DisplayOrder=48,ZIndexBehavior=Enum.ZIndexBehavior.Sibling})
 local signal=make("BindableEvent",screen,{Name="Stop"})
 local sight=make("ScreenGui",pg,{Name="LucidReticleV2",ResetOnSpawn=false,IgnoreGuiInset=true,DisplayOrder=24})
+-- Liquid glass is a layered optical treatment. The world behind a pane stays visible.
+local glass={panes=setmetatable({},{__mode="k"}),enabled=true,amount=.46,tint=colors[1],phase=0,elapsed=0}
+local function transparency(points)
+    local seq={}
+    for i=1,#points,2 do seq[#seq+1]=NumberSequenceKeypoint.new(points[i],points[i+1]) end
+    return NumberSequence.new(seq)
+end
+local edgeMask=transparency({0,.07,.17,.48,.42,.88,.71,.64,.91,.14,1,.48})
+local lightMask=transparency({0,.69,.07,.86,.27,.965,.61,1,.88,.96,1,.8})
+local function polish(f)
+    local p=glass.panes[f]
+    if not p then return end
+    local active=glass.enabled
+    p.shine.Visible=active
+    p.edge.Enabled=active
+    p.rim.Thickness=active and 1.15 or 1
+    p.rim.Transparency=active and .04 or p.alpha
+    p.rim.Color=active and white or p.color
+    if active then
+        local tint=glass.tint
+        local amount=math.clamp(glass.amount+p.extra,0,.7)
+        f.BackgroundColor3=C(15,24,44):Lerp(tint,.042)
+        f.BackgroundTransparency=amount
+        p.shine.BackgroundColor3=white:Lerp(tint,.19)
+    elseif p.kind=="hud" then
+        f.BackgroundColor3=p.base;f.BackgroundTransparency=p.transparency
+    end
+end
+local function plate(f,kind,rim,corner)
+    local ref=rim or make("UIStroke",f,{Thickness=1,Color=C(210,222,247),Transparency=.85})
+    local edge=make("UIGradient",ref,{Color=ColorSequence.new(white,C(177,223,255)),Rotation=42,Transparency=edgeMask})
+    local shine=make("Frame",f,{Name="Reflection",Size=UDim2.fromScale(1,1),BorderSizePixel=0,
+        Active=false,BackgroundColor3=white})
+    round(shine,corner)
+    local grad=make("UIGradient",shine,{Rotation=89,Transparency=lightMask})
+    glass.panes[f]={rim=ref,edge=edge,shine=shine,grad=grad,kind=kind,alpha=ref.Transparency,color=ref.Color,
+        base=f.BackgroundColor3,transparency=f.BackgroundTransparency,extra=kind=="panel" and -.14 or 0}
+    polish(f)
+end
+local function tune(f,base,amount,extra)
+    local p=glass.panes[f]
+    p.base=base;p.transparency=amount;p.extra=extra
+    polish(f)
+end
+local function reflect(dt)
+    if not glass.enabled then return end
+    glass.elapsed+=dt
+    if glass.elapsed<.065 then return end
+    glass.phase+=glass.elapsed;glass.elapsed=0
+    local t=glass.phase
+    local angle=42+18*math.sin(t*.56)
+    local roll=90+3*math.sin(t*.42)
+    for f,p in pairs(glass.panes)do
+        if not f.Parent then glass.panes[f]=nil
+        elseif f.Visible then
+            p.edge.Rotation=angle;p.grad.Rotation=roll
+        end
+    end
+end
+
 local surfaces=setmetatable({},{__mode="k"})
 local surfaceColor=C(20,28,44)
 local function skin(frame)
@@ -78,7 +138,7 @@ local function read(key,method,...)
 end
 local dirs={Client={body="PlayerBodies",cam="CameraController",move="MovementController_5",view="ViewmodelController",
     fx="ActiveEffects",entity="EntityRenderer",combat="CombatController_5",inv="InventoryController_5",glint="GlintRenderer"},
-    Shared={cfg="Config",pot="PotionEffects",prop="PropertyValues"}}
+    Shared={items="ItemLookup",cfg="Config",pot="PotionEffects",prop="PropertyValues"}}
 local loading={}
 local function discover()
     for d,files in pairs(dirs) do
@@ -131,19 +191,6 @@ local function bodyPart(name)
         return {Position=f.Position,CFrame=f,Size=V(1,.51*block(),1)}
     end
 end
-local function held()
-    local model=read("view","getShownItemModel")
-    if type(model)=="table" and typeof(model)~="Instance" then model=model.model or model.itemModel end
-    if typeof(model)=="Instance" and model.Parent then return model end
-    local cam=workspace.CurrentCamera
-    local vm=cam and cam:FindFirstChild("Viewmodel")
-    if vm then return vm:FindFirstChild("MainHand",true) or vm:FindFirstChild("Item",true) or vm:FindFirstChild("RightArm",true) or vm end
-end
-local function firstPart(o)
-    if not o then return end
-    if o:IsA("BasePart") then return o end
-    return o:FindFirstChildWhichIsA("BasePart",true)
-end
 local suppressed={}
 local function hideNative(name,active)
     local prev=suppressed[name]
@@ -172,6 +219,7 @@ local function pollTarget()
     target=type(e)=="table" and e.id~=nil and not e.isHidden and not e.isInvisible and not e.isVanished and e or nil
 end
 local themes={
+    Liquid={C(18,30,51),C(60,77,102),white},
     Aurora={C(20,28,44),C(36,49,69),white},Obsidian={C(13,14,19),C(32,33,40),white},
     Paper={C(232,238,244),C(205,216,230),C(26,35,47)},Mist={C(26,44,55),C(40,67,80),white},
     Retro={C(42,31,29),C(76,51,42),C(255,227,180)}
@@ -197,6 +245,8 @@ local panel=make("Frame",screen,{Name="Settings",AnchorPoint=Vector2.new(0,.5),P
     Size=UDim2.new(.94,0,.92,0),BorderSizePixel=0,ZIndex=40,Visible=false})
 make("UISizeConstraint",panel,{MaxSize=Vector2.new(366,463)})
 skin(panel)
+plate(panel,"panel",panel:FindFirstChildOfClass("UIStroke"),13)
+plate(launch,"launch",launchRim,9)
 local flare=make("Frame",panel,{Position=U(19,0),Size=UDim2.new(1,-38,0,2),BorderSizePixel=0,BackgroundColor3=white})
 local gloss=make("UIGradient",flare,{Transparency=NumberSequence.new({NumberSequenceKeypoint.new(0,1),NumberSequenceKeypoint.new(.45,0),NumberSequenceKeypoint.new(1,1)})})
 local tabs=make("Frame",panel,{Position=U(12,68),Size=UDim2.new(1,-24,0,35),BackgroundTransparency=1})
@@ -248,6 +298,9 @@ local function style()
     local m=all.GUIStyles
     local theme=themes[m and m.opt.enabled and m.opt.style or "Obsidian"]
     local tint=m and m.opt.enabled and colors[m.opt.color] or colors[1]
+    glass.enabled=m~=nil and m.opt.enabled and m.opt.style=="Liquid"
+    glass.amount=glass.enabled and m.opt.opacity or .46
+    glass.tint=tint
     surfaceColor=theme[1]==themes.Paper[1] and C(48,59,78) or theme[1]
     for o in pairs(surfaces)do
         if o.Parent then o.BackgroundColor3=surfaceColor else surfaces[o]=nil end
@@ -255,13 +308,16 @@ local function style()
     panel.BackgroundColor3=theme[1];panel.BackgroundTransparency=m and m.opt.enabled and m.opt.opacity or 0
     jewel.BackgroundColor3=tint;launchRim.Color=tint
     gloss.Color=ColorSequence.new(tint,colors[2])
-    launch.BackgroundColor3=theme[1];launch.TextColor3=tint:Lerp(theme[3],.45)
+    launch.BackgroundTransparency=0;launch.BackgroundColor3=theme[1];launch.TextColor3=tint:Lerp(theme[3],.45)
     for _,o in ipairs(panel:GetDescendants()) do
-        if o:IsA("TextButton") then o.BackgroundColor3=theme[2];o.TextColor3=theme[3]
+        if o:IsA("TextButton") then
+            o.BackgroundColor3=theme[2];o.TextColor3=theme[3]
+            o.BackgroundTransparency=glass.enabled and .53 or 0
         elseif o:IsA("TextLabel") then o.TextColor3=theme[3] end
     end
     local ink=C(17,25,37)
     for i,b in ipairs(categories) do
+        b.BackgroundTransparency=glass.enabled and (i==selected and .12 or .58) or 0
         b.BackgroundColor3=i==selected and tint or theme[2]
         b.TextColor3=i==selected and ink or theme[3]
     end
@@ -273,6 +329,7 @@ local function style()
         local hue=paint(f.id)
         f.entry.BackgroundColor3=theme[2]:Lerp(hue,on and .065 or 0)
         f.caption.TextColor3=on and theme[3] or theme[3]:Lerp(theme[2],.42)
+        f.badge.BackgroundTransparency=glass.enabled and .33 or 0
         f.badge.BackgroundColor3=theme[2]:Lerp(hue,on and .22 or .06)
         f.badge.TextColor3=theme[3]==white and hue or theme[3]
         f.power.BackgroundColor3=theme[2]
@@ -284,10 +341,14 @@ local function style()
         end
         if f.chip then f.chip.BackgroundColor3=hue end
         if f.switch then
+            f.switch.BackgroundTransparency=glass.enabled and (on and .38 or .08) or 0
             f.switch.Text=on and "Выключить" or "Включить"
             f.switch.BackgroundColor3=on and theme[2] or hue
             f.switch.TextColor3=on and theme[3] or ink
         end
+    end
+    for f in pairs(glass.panes)do
+        if f.Parent then polish(f) else glass.panes[f]=nil end
     end
 end
 for i,b in ipairs(categories)do connect(b.Activated,function()filter(i);style();enter=.5 end)end
@@ -747,61 +808,107 @@ local function build()
             ribbon(pin,.11*z,hue,.24,.24)
             sparkles(socket(pin,cf()),hue,3,.17*z,.29,.63)
         elseif opt.style=="Moth" then
-            local center=pt(0,.03,.04)
-            ray(inner,pt(0,0,0),pt(1.25,.95,0),.075,bright)
-            for k=1,2 do
-                local sign=k==1 and 1 or -1
-                local span=k==1 and 2.64 or 1.94
-                local n=mobile and 7 or 10
-                local function edge(u)
-                    local a=u*pi
-                    local x=span*sin(a)^.77*(.86+.15*cos(a))
-                    local y=sign*(sin(a*2)*.79+sin(a)*(k==1 and 1 or 1.38))
-                    return pt(x,y,.38*sin(a)^2)
+            -- A luna moth silhouette. Both pairs emerge at the shoulder.
+            local function membrane(j,outline,shade)
+                local root=pt(.02,0,0)
+                for k=1,#outline-1 do
+                    local a,b=outline[k],outline[k+1]
+                    local fade=.5+.5*cos(k*.91)
+                    r.tri(j,root,a,b,shade:Lerp(hue,.19+.42*fade),.19)
+                    ray(j,a,b,.033,bright,.12)
+                    if k%2==0 then ray(j,root,a,.021,deep,.09)end
                 end
-                for i=1,n do
-                    local p,q=edge((i-1)/n),edge(i/n)
-                    local shade=deep:Lerp(hue,.2+.55*sin(pi*i/n))
-                    r.tri(outer,center,p,q,shade,.22)
-                    ray(outer,p,q,.046,bright)
-                    if i%2==0 then ray(outer,center,p,.026,hue,.13)end
-                end
-                local spot=pt(span*.57,sign*(k==1 and .79 or 1.08),.34)
-                orb(outer,spot,.41,deep);orb(outer,spot+pt(0,0,.115),.284,bright)
-                orb(outer,spot+pt(0,0,.21),.151,hue)
             end
+            local top={pt(.35,.76,0),pt(.89,1.52,.09),pt(1.7,2.1,.15),pt(2.61,2.4,.22),
+                pt(3.41,2.48,.3),pt(3.21,1.87,.29),pt(3.07,1.28,.26),pt(2.72,.67,.22),
+                pt(2.24,.35,.15),pt(1.4,.15,.07),pt(.64,-.03,.02)}
+            local lower={pt(.41,.21,.03),pt(1.61,.25,.19),pt(2.35,.27,.25),pt(2.61,-.12,.28),
+                pt(2.32,-.64,.26),pt(1.94,-.84,.22),pt(1.83,-1.34,.27),pt(1.99,-2.14,.42),
+                pt(1.43,-1.43,.28),pt(1.13,-1.15,.22),pt(.67,-.95,.12),pt(.28,-.45,.04)}
+            membrane(inner,top,deep);membrane(outer,lower,black)
+            ray(inner,pt(.02,0,0),top[1],.049,bright)
+            for k=3,7 do
+                local p=top[k]*.89+pt(0,0,.043)
+                orb(inner,p,k==5 and .13 or .079,bright)
+            end
+            -- Concentric markings rest on the membrane, never on a separate floating plane.
+            local function eye(j,p,width)
+                for k,v in ipairs({deep,bright,black,hue}) do
+                    local scale=({1,.79,.63,.32})[k]*width
+                    local bit=r.box(j,cf(p+pt(0,0,.019*k))*rot(0,0,side*.54),V(1,1,1),v,.03)
+                    make("SpecialMesh",bit,{MeshType=Enum.MeshType.Sphere,Scale=V(scale,scale*1.28,.052)*z})
+                end
+            end
+            eye(inner,pt(2.04,1.18,.207),.53)
+            eye(outer,pt(1.51,-.47,.208),.42)
+            local pin=orb(outer,lower[8],.094,bright)
+            ribbon(pin,.098*z,hue,.23,.33)
         elseif opt.style=="Dragon" then
-            local a=pt(0,0,0)
-            local elbow=pt(1.25,.95,0)
-            ray(inner,a,elbow,.121,deep)
-            ray(inner,elbow,elbow+pt(.04,.51,.04),.067,bright)
-            local tips={pt(-.63,-1.62,0),pt(.14,-2.14,.36),pt(1.39,-1.62,.49),pt(2.42,-.75,.26),pt(2.8,.89,.24)}
-            for i=1,#tips-1 do
-                local p,q=tips[i],tips[i+1]
-                local notch=(p+q)*.34+pt(0,.11,.08)
-                r.tri(outer,a,p,notch,deep,.16)
-                r.tri(outer,a,notch,q,hue:Lerp(black,.46),.18)
-                ray(outer,p,notch,.026,hue);ray(outer,notch,q,.026,hue)
+            -- Bent leading edge, hooked thumb, scalloped membrane and raised ribs.
+            local shoulder=pt(.03,0,0)
+            local joint=pt(1.25,.95,0)
+            local root=pt(0,0,0)
+            local spine=pt(.75,1.04,.08)
+            local hook=pt(1.04,1.36,.1)
+            local innerTail=pt(.58,-.59,.18)
+            r.tri(inner,shoulder,joint,innerTail,deep,.18)
+            ray(inner,shoulder,joint,.129,deep)
+            ray(inner,shoulder,joint+pt(0,.041,.039),.038,bright)
+            ray(inner,shoulder,innerTail,.057,hue)
+            local border={pt(-.67,-1.54,.18),pt(-.09,-2.5,.51),pt(1.34,-2.19,.67),
+                pt(2.32,-1.41,.56),pt(2.86,-.25,.37),pt(2.46,.63,.19),spine}
+            for k=1,#border-1 do
+                local a,b=border[k],border[k+1]
+                local notch=(a+b)*(k<5 and .37 or .5)+pt(0,k<5 and .1 or .03,.045)
+                r.tri(outer,root,a,notch,black:Lerp(hue,.19+.04*k),.16)
+                r.tri(outer,root,notch,b,black:Lerp(hue,.32+.04*k),.16)
+                ray(outer,a,notch,.029,hue,.06);ray(outer,notch,b,.029,hue,.06)
+                ray(outer,root,a,.075,deep)
+                ray(outer,root,a+pt(0,0,.046),.022,bright,.09)
+                if k>1 and k<6 then
+                    local barb=a+a.Unit*(.25*z)
+                    r.tri(outer,a+pt(-.06,.02,.02),a+pt(.07,.01,.03),barb,bright,.05,Enum.Material.Neon)
+                end
             end
-            for _,p in ipairs(tips)do
-                ray(outer,a,p,.061,hue);ray(outer,p,p*1.09,.035,bright)
-            end
-            ray(outer,a,tips[5],.115,bright)
+            ray(outer,root,spine,.118,deep)
+            ray(outer,spine,border[6],.103,hue)
+            ray(outer,spine,hook,.067,bright)
+            ray(outer,hook,hook+pt(.16,-.04,.04),.048,bright)
+            orb(outer,root,.16,bright)
+            orb(outer,spine,.17,hue)
         elseif opt.style=="Ribbon" then
-            local base=r.box(inner,cf(),V(.06,.06,.06),hue,1)
-            local fly=r.box(outer,cf(),V(.06,.06,.06),hue,1)
-            for i=1,6 do
-                local u=(i-1)/5
-                local p=pt(2.3-.85*u,1.7-3.85*u,.42*sin(pi*u))
-                local a=socket(base,cf(pt(.08,.27-.48*u,0))*rot(0,0,side*(1.12-.33*u)+(side<0 and pi or 0)))
-                local b=socket(fly,cf(p)*rot(0,0,side*(.8-1.6*u)+(side<0 and pi or 0)))
-                make("Beam",base,{Attachment0=a,Attachment1=b,FaceCamera=true,Segments=mobile and 10 or 18,
-                    CurveSize0=2.55*z,CurveSize1=1.94*z,Width0=(.23-.1*u)*z,Width1=.018,
-                    LightInfluence=0,LightEmission=.79,Color=ColorSequence.new(hue,bright),
-                    Transparency=NumberSequence.new(.07,.34)})
-                local endTip=orb(outer,p,.095,bright)
-                if i%2==1 then ribbon(endTip,.12*z,hue,.32,.25)end
+            -- Each silk streamer has a continuous tangent at its two moving spans.
+            local hub=r.box(inner,cf(),V(.06,.06,.06),hue,1)
+            local fan=r.box(outer,cf(),V(.06,.06,.06),hue,1)
+            local function knot(part,p,slope)
+                return socket(part,cf(p)*rot(0,0,side*slope+(side<0 and pi or 0)))
             end
+            local function band(a,b,w1,w2,d1,d2,c1,c2,alpha)
+                make("Beam",hub,{Attachment0=a,Attachment1=b,FaceCamera=true,Segments=mobile and 12 or 20,
+                    CurveSize0=d1*z,CurveSize1=d2*z,Width0=w1*z,Width1=w2*z,
+                    LightInfluence=0,LightEmission=.57,Color=ColorSequence.new(c1,c2),
+                    Transparency=NumberSequence.new(alpha,alpha+.08)})
+            end
+            for i=0,4 do
+                local u=i/4
+                local width=.245-.099*u
+                local shade=hue:Lerp(bright,u*.72)
+                local a=knot(hub,pt(.01,.24-u*.48,.02*i),1.2-1.95*u)
+                local bend=pt(1.43+.22*sin(pi*u),1.18-2.27*u,.21+.27*cos(u*pi))
+                local b=knot(fan,bend,-.46+.47*u)
+                local tip=pt(3.94-u*1.07,2.02-4.1*u,.52+.29*sin(i))
+                local c=knot(fan,tip,1.04-u*2.18)
+                band(a,b,.055,width,.8,.69,deep,shade,.13)
+                band(b,c,width,.009,.91,1.04,shade,bright,.21)
+                local light=orb(outer,tip,.074,bright)
+                if i%2==0 then
+                    ribbon(light,.105*z,hue,.33,.2)
+                    local spark=knot(fan,bend+pt(0,.13,.025),-.46+.47*u)
+                    band(a,spark,.016,.028,.8,.69,bright,white,.16)
+                    band(spark,c,.028,.004,.91,1.04,white,bright,.11)
+                end
+            end
+            r.box(inner,rot(.4,.55,.72),V(.23,.23,.23)*z,bright,.07)
 
         elseif opt.style=="Crystal" then
             -- Raised ridges and differently lit facets keep the shards legible from both sides.
@@ -870,7 +977,14 @@ onTick=function(dt)
         local hinge=origin*cf(side*.15,0,.04)*rot(0,-side*fold,side*(.075*stroke+.14*lift))
         local joint=hinge*cf(side*1.25*z,.95*z,0)
         b[index*2]=hinge
-        if opt.style=="Solar" then
+        if opt.style=="Moth" then
+            b[index*2+1]=hinge*rot(0,side*.14*sin(time-.84),side*(.06*sin(time-.64)-.06))
+        elseif opt.style=="Ribbon" then
+            b[index*2+1]=hinge*rot(0,side*.18*cos(time*.75),side*(.12*sin(time-.71)+lift*.1))
+        elseif opt.style=="Dragon" then
+            b[index*2+1]=joint*rot(0,-side*(.075+.095*sin(time-.76)),side*(.053*sin(time-.83)-.045*speed))
+
+        elseif opt.style=="Solar" then
             b[index*2+1]=joint*rot(.08,0,side*time*.29)
         else
             b[index*2+1]=joint*rot(0,-side*(.08+.15*sin(time-.64)),side*(.14*sin(time-.85)-.16*speed+.12*lift))
@@ -897,7 +1011,7 @@ local channel,failed,stamp,dirty=nil,false,-1,true
 local faces={Enum.NormalId.Top,Enum.NormalId.Bottom,Enum.NormalId.Left,Enum.NormalId.Right,Enum.NormalId.Front,Enum.NormalId.Back}
 local function detach(rec)
     for _,tile in ipairs(rec.tiles)do tile:Destroy()end
-    for _,p in ipairs(rec.pixels)do p.textured=nil end
+    for _,p in ipairs(rec.pixels)do p.textured=nil;p.faces=nil end
     table.clear(rec.tiles);dirty=true
 end
 local function dropImage()
@@ -994,44 +1108,71 @@ local function update(c,style,a,b,now)
     end
     c.image:WritePixelsBuffer(Vector2.zero,size,pixels)
 end
+-- Assign the first surface of each item before filling in fine detail.
+-- Keep existing textures on the unchanged hand while the other one swaps.
 local function bind(map,opt)
-    local total=0
-    local maxParts=mobile and 14 or 26
-    local reserved=0
-    for _,rec in pairs(map)do
-        if not rec.weapon then reserved+=1 end
+    local budget=mobile and 14 or 26
+    local ordered={}
+    for _,rec in pairs(map)do ordered[#ordered+1]=rec end
+    table.sort(ordered,function(a,b)
+        if a.side==b.side then return a.rank<b.rank end
+        return a.side<b.side
+    end)
+    local chosen={}
+    local function reserve(pixel)
+        if not pixel or budget<=0 or chosen[pixel] then return end
+        local p=pixel.part
+        if p.Parent and p.Transparency<.98 and p.Size.Magnitude>.01 then
+            chosen[pixel]=true;budget-=1
+        end
     end
-    reserved=math.min(mobile and 6 or 10,reserved)
-    for _,rec in pairs(map)do total+=#rec.tiles/6 end
-    for phase=1,2 do
-        for _,rec in pairs(map)do
-            if (phase==1)==rec.weapon then
-                for _,p in ipairs(rec.pixels)do
-                    local part=p.part
-                    if total>=maxParts then return end
-                    if phase==1 and total>=maxParts-reserved then break end
-                    if not p.textured and part.Parent and part.Transparency<.95 and part.Size.Magnitude>.075 then
-                        local l=part.Size
-                        local pitch=math.clamp(math.max(l.X,l.Y,l.Z)*.81,.46,1.68)*opt.scale
-                        for _,face in ipairs(faces)do
-                            local tile=Instance.new("Texture")
-                            rec.tiles[#rec.tiles+1]=tile
-                            tile.Name="LucidGlint";tile.Archivable=false
-                            tile.Face=face;tile.ZIndex=7
-                            tile.StudsPerTileU=pitch;tile.StudsPerTileV=pitch
-                            tile.Transparency=1-.89*opt.strength
-                            if not pcall(function()tile.ColorMapContent=channel.content end)then
-                                tile.TextureContent=channel.content
-                            end
-                            tile.Parent=part
-                        end
-                        total+=1;p.textured=true
-                    end
+    for _,rec in ipairs(ordered)do reserve(rec.pixels[1])end
+    local i=2
+    while budget>0 do
+        local more=false
+        for _,rec in ipairs(ordered)do
+            if rec.pixels[i] then more=true;reserve(rec.pixels[i])end
+        end
+        if not more then break end
+        i+=1
+    end
+    for _,rec in ipairs(ordered)do
+        for _,pixel in ipairs(rec.pixels)do
+            if pixel.faces and not chosen[pixel] then
+                for _,tile in ipairs(pixel.faces) do tile:Destroy()end
+                pixel.faces=nil;pixel.textured=nil
+            end
+        end
+        table.clear(rec.tiles)
+        for _,pixel in ipairs(rec.pixels)do
+            if pixel.faces then
+                for _,tile in ipairs(pixel.faces)do table.insert(rec.tiles,tile)end
+            end
+        end
+    end
+    for _,rec in ipairs(ordered)do
+        for _,pixel in ipairs(rec.pixels)do
+            if chosen[pixel] and not pixel.faces then
+                local p=pixel.part
+                local l=p.Size
+                local pitch=math.clamp(math.max(l.X,l.Y,l.Z)*.81,.12,1.68)*opt.scale
+                pixel.faces={}
+                for _,face in ipairs(faces)do
+                    local tile=Instance.new("Texture")
+                    table.insert(rec.tiles,tile);table.insert(pixel.faces,tile)
+                    tile.Name="LucidGlint";tile.Archivable=false
+                    tile.Face=face;tile.ZIndex=7
+                    tile.StudsPerTileU=pitch;tile.StudsPerTileV=pitch
+                    tile.Transparency=1-.89*opt.strength
+                    if not pcall(function()tile.ColorMapContent=channel.content end)then tile.TextureContent=channel.content end
+                    tile.Parent=p
                 end
+                pixel.textured=true
             end
         end
     end
 end
+
 local function draw(map,now,style,hue,opt)
     if not channel then
         local image=game:GetService("AssetService"):CreateEditableImage({Size=size})
@@ -1040,7 +1181,6 @@ local function draw(map,now,style,hue,opt)
         channel.content=Content.fromObject(image);channel.pixels=buffer.create(N*N*4);channel.ramp={}
     end
     if dirty then
-        for _,rec in pairs(map) do detach(rec) end
         bind(map,opt);dirty=false
     end
     local nextFrame=floor(now*(mobile and 15 or 24)/opt.speed)
@@ -1080,13 +1220,16 @@ onChange=clear;onStop=clear
 local function marked(o)
     return o:GetAttribute("LucidEnchanted")==true or o:FindFirstChild("Glint")~=nil
 end
+local function visible(p)
+    return p:IsA("BasePart") and p.Transparency<.98 and (p.LocalTransparencyModifier or 0)<.98
+end
 local function enroll(o,weapon)
     local h=make("Highlight",o,{Adornee=o,DepthMode=Enum.HighlightDepthMode.Occluded,OutlineTransparency=1,FillTransparency=1})
     local rec={outline=h,pixels={},offset=0,weapon=weapon,tiles={}}
     map[o]=rec;dirty=true
-    local limit=weapon and (mobile and 44 or 86) or 1
+    local limit=weapon and (mobile and 48 or 96) or 1
     local function add(p)
-        if not p:IsA("BasePart") or p.Transparency>=.98 then return end
+        if not visible(p) then return end
         rec.pixels[#rec.pixels+1]={part=p,base=p.Color}
     end
     if o:IsA("BasePart") then add(o)
@@ -1100,9 +1243,10 @@ local function enroll(o,weapon)
             add(p);if #rec.pixels>=limit then break end
         end
     end
+    table.sort(rec.pixels,function(a,b)return a.part.Size.Magnitude>b.part.Size.Magnitude end)
     -- Project pixels into the local weapon plane. Sweep coordinates stay fixed through swings.
     local first=rec.pixels[1]
-    if not first then return end
+    if not first then rec.empty=true;return end
     local min,max=math.huge,-math.huge
     local longest=first.part
     for _,pixel in ipairs(rec.pixels)do
@@ -1121,25 +1265,110 @@ local function enroll(o,weapon)
         rec.dust=sparkles(rec.star,accent(),0,math.clamp(size.Magnitude*.15,.055,.23),.15,.32)
     end
 end
+-- getShownItemModel is main-hand only. Resolve the other item separately.
+local function norm(v)return (tostring(v or ""):lower():gsub("@.*",""):gsub("[^%w]",""))end
+local function stackKey(s)
+    if type(s)=="table" then return norm(s.itemId or s.id or s.name)end
+    return norm(s)
+end
+local limbs={arm=true,leftarm=true,rightarm=true,righthand=true,lefthand=true,sleeve=true,skin=true}
+local function modelKey(stack)
+    if type(stack)~="table" or type(stack.itemId)~="string" or not M.items then return "" end
+    local entry=M.items[(stack.itemId:gsub("@.*",""))]
+    return norm(type(entry)=="table" and entry.heldModel or "")
+end
+local function hands(want,every)
+    local cam=workspace.CurrentCamera
+    local vm=cam and (cam:FindFirstChild("Viewmodel") or cam:FindFirstChild("ViewModel") or cam:FindFirstChild("viewmodel") or cam:FindFirstChild("Viewmodel",true))
+    local shown=read("view","getShownItemModel")
+    if typeof(shown)=="table" then shown=shown.model or shown.itemModel end
+    if typeof(shown)~="Instance" or not shown.Parent or limbs[norm(shown.Name)] then shown=nil end
+    local secondary=read("view","getShownItemModel","offhand")
+    if typeof(secondary)=="table" then secondary=secondary.model or secondary.itemModel end
+    if typeof(secondary)~="Instance" or not secondary.Parent or secondary==vm or secondary==shown
+        or limbs[norm(secondary.Name)] or (vm and not secondary:IsDescendantOf(vm))
+        or (shown and (secondary:IsDescendantOf(shown) or shown:IsDescendantOf(secondary))) then secondary=nil end
+    local right=read("inv","getHandStack_5","main") or read("inv","getSelectedStack")
+    local left=read("inv","getOffhandStack_5") or read("inv","getHandStack_5","offhand")
+    local idL,idR=stackKey(left),stackKey(right)
+    local modelL,modelR=modelKey(left),modelKey(right)
+    local function use(o,side)
+        local stack=right
+        if side==2 then stack=left end
+        if every or marked(o) or (stack and read("glint","isEnchanted",stack)) then
+            if o:IsA("Model") or o:IsA("BasePart") then want(o,true,side)
+            elseif o:IsA("Folder") or o:IsA("Tool") then
+                for _,p in ipairs(o:GetChildren())do
+                    if p:IsA("Model") or visible(p) then want(p,true,side) end
+                end
+            end
+        end
+    end
+    if shown and shown~=vm then use(shown,1)end
+    if secondary then use(secondary,2)end
+    if not vm then return end
+    local function visit(parent,inherited,depth,insideArm)
+        if depth>5 then return end
+        for _,o in ipairs(parent:GetChildren())do
+            local group=o:IsA("Model") or o:IsA("Tool") or o:IsA("Folder")
+            if (group or visible(o)) and o~=shown and o~=secondary and not (shown and shown~=vm and o:IsDescendantOf(shown)) then
+                local name=norm(o.Name)
+                local hand=norm(o:GetAttribute("hand") or o:GetAttribute("Hand"))
+                local id=norm(o:GetAttribute("itemId") or o:GetAttribute("ItemId"))
+                local side=inherited
+                local arm=limbs[name] or name:find("sleeve",1,true)
+                if name=="secondary" or hand=="offhand" or hand=="left" or name:find("offhand",1,true) or name:find("left",1,true) then side=2
+                elseif name=="main" or name=="helditem" and not side or hand=="main" or hand=="right" or name:find("mainhand",1,true) or name:find("right",1,true) then side=1 end
+                local item=id~="" and id or name:gsub("^item",""):gsub("inhand$","")
+                local matchesL=idL~="" and (item==idL or item:find(idL,1,true))
+                local matchesR=idR~="" and (item==idR or item:find(idR,1,true))
+                if not side then
+                    if matchesL or name==modelL then side=2
+                    elseif matchesR or name==modelR then side=1
+                    elseif name:find("totem",1,true) then side=2 end
+                end
+                local contains=(shown and shown~=vm and shown:IsDescendantOf(o)) or (secondary and secondary:IsDescendantOf(o))
+                if contains or arm or o:IsA("Folder") then
+                    if group then visit(o,side,depth+1,insideArm or arm)end
+                elseif insideArm and not (matchesL or matchesR or name==modelL or name==modelR or name=="tool" or name=="helditem"
+                    or name:find("item",1,true) or name:find("totem",1,true) or id~="" or marked(o)) then
+                    if group then visit(o,side,depth+1,true)end
+                elseif side or name:sub(1,4)=="item" or id~="" or o:IsA("Tool") or marked(o) then
+                    use(o,side or (shown and shown~=vm and 2 or 1))
+                elseif group then
+                    -- Nested unnamed containers may hold both items.
+                    visit(o,nil,depth+1)
+                elseif shown==vm and parent==vm and (name=="part" or name=="handle") then
+                    use(o,1)
+                end
+            end
+        end
+    end
+    visit(vm,nil,1)
+end
+
 local function rescan()
     local desired,count={},0
-    local function want(o,weapon)
-        if not o or desired[o] or count>=(mobile and 10 or 14) then return end
+    local function want(o,weapon,side)
+        if not o or desired[o] or (o:IsA("BasePart") and not visible(o)) or count>=(mobile and 10 or 14) then return end
         count+=1;desired[o]=true
         local rec=map[o]
-        if rec and (rec.invalid or rec.outline.Parent~=o or (rec.pixels[1] and not rec.pixels[1].part.Parent))then
+        if rec and rec.empty then
+            local sample=o:IsA("BasePart") and o or o:FindFirstChildWhichIsA("BasePart",true)
+            if sample and visible(sample) then rec.invalid=true end
+        end
+        if rec and (rec.invalid or rec.outline.Parent~=o or (rec.pixels[1] and (not rec.pixels[1].part.Parent or not visible(rec.pixels[1].part))))then
             remove(rec);map[o]=nil
         end
         if not map[o] then enroll(o,weapon)end
-        map[o].offset=weapon and 0 or count*.074
+        local active=map[o]
+        active.side=side or (weapon and 3 or 4)
+        active.rank=count
+        active.offset=weapon and 0 or count*.074
     end
     local c=char()
-    local heldModel=held()
-    local stack=read("inv","getSelectedStack")
     local every=opt.scope=="Tools"
-    if heldModel and (every or marked(heldModel) or read("glint","isEnchanted",stack))then
-        want(heldModel:IsA("Model") and heldModel or firstPart(heldModel),true)
-    end
+    hands(want,every)
     if c then
         for _,o in ipairs(c:GetChildren())do
             if o:IsA("Tool") or o:IsA("Accessory") then
@@ -1163,7 +1392,7 @@ local function rescan()
 end
 onTick=function(dt)
     clock+=dt;scan+=dt;refresh+=dt
-    if scan>=.18 then scan=0;rescan()end
+    if scan>=.09 then scan=0;rescan()end
     if refresh<(mobile and 1/24 or 1/36)then return end
     refresh=0
     local hue=accent()
@@ -1230,12 +1459,18 @@ end)
 end
 
 -- Compact, passive HUD surfaces use the same material as the island.
+local originalLabel=label
+local function label(parent,text,size,pos,extent)
+    local t=originalLabel(parent,text,size,pos,extent)
+    t.TextStrokeColor3=C(6,11,20);t.TextStrokeTransparency=.63
+    return t
+end
 local ink=C(10,12,17)
-local muted=C(165,174,190)
+local muted=C(201,211,227)
 local function capsule(parent,pos,extent)
     local f=make("Frame",parent,{Position=pos,Size=extent,BackgroundColor3=ink,BorderSizePixel=0,BackgroundTransparency=.055})
     round(f,100)
-    make("UIStroke",f,{Thickness=1,Color=C(210,222,247),Transparency=.85})
+    plate(f,"hud",nil,100)
     return f
 end
 local function pip(parent,x,y,tint)
@@ -1433,7 +1668,7 @@ onChange=function()
     title.Position=U(x,5);hp.Position=U(x,25);bar.Position=U(x,short and 30 or 45)
     title.Size=U(w-x-67,21);hp.Size=U(w-x-19,16);bar.Size=U(w-x-22,4)
     hp.Visible=not short
-    card.BackgroundTransparency=opt.style=="Glass" and .28 or .055
+    tune(card,ink,opt.style=="Glass" and .28 or .055,opt.style=="Glass" and .08 or 0)
     for i,sep in ipairs(segments)do sep.Visible=opt.segments==10 or opt.segments==5 and i%2==0 end
     if not opt.enabled then card.Visible=false;preview=0;prev=nil end
 end
@@ -1512,6 +1747,7 @@ option("clock","Часы",{true,false},true,{"Да","Нет"})
 local island=button(hud,"",UDim2.new(.5,0,0,12),U(246,38));island.AnchorPoint=Vector2.new(.5,0)
 island:FindFirstChildOfClass("UICorner").CornerRadius=UDim.new(1,0)
 local border=make("UIStroke",island,{Thickness=1,Transparency=.82,Color=accent(),ApplyStrokeMode=Enum.ApplyStrokeMode.Border})
+plate(island,"hud",border,100)
 local divider=make("Frame",island,{Position=U(78,12),Size=U(1,14),BorderSizePixel=0,BackgroundColor3=muted,BackgroundTransparency=.63})
 island.AutoButtonColor=false
 local scale=make("UIScale",island,{Scale=fit()})
@@ -1531,8 +1767,8 @@ local expanding=false;local elapsed,frames,fps=0,0,0
 connect(island.Activated,function()expanding=not expanding end)
 onChange=function()
     table.clear(history);expanding=false;chart.Visible=false;identity.Visible=false;elapsed=0;frames=0
-    island.BackgroundColor3=opt.style=="Glass" and accent():Lerp(ink,.85) or ink
-    island.BackgroundTransparency=opt.style=="Minimal" and .33 or .055
+    tune(island,opt.style=="Glass" and accent():Lerp(ink,.85) or ink,
+        opt.style=="Minimal" and .33 or .055,opt.style=="Minimal" and .11 or opt.style=="Glass" and .06 or 0)
 end
 onTick=function(dt,rawDt)
     local goal=expanding and 86 or 38
@@ -1567,7 +1803,7 @@ onTick=function(dt,rawDt)
                 b.BackgroundColor3=accent();b.BackgroundTransparency=value and (1-i/20)*.6 or .84
             end
         end
-        goalWidth=math.min(300,math.max(173,112+#inner.Text*6.25));border.Color=accent()
+        goalWidth=math.min(300,math.max(173,112+#inner.Text*6.25));if not glass.enabled then border.Color=accent()end
     end
 end
 
@@ -1576,12 +1812,13 @@ end)
 
 install("GUIStyles","GUI Styles","Внешний вид меню и HUD",function(m,opt,hud,accent,option,action)
 local onChange,onStop,onTick
-option("style","Тема",{"Obsidian","Aurora","Paper","Mist","Retro"},"Aurora",{"Обсидиан","Аврора","Светлая","Дымка","Ретро"})
+option("style","Тема",{"Liquid","Obsidian","Aurora","Paper","Mist","Retro"},"Liquid",{"Liquid Glass","Обсидиан","Аврора","Светлая","Дымка","Ретро"})
 option("sync","Один цвет",{false,true},false,{"Нет","Да"})
 option("density","Масштаб HUD",{.8,.9,1,1.15},1)
-option("opacity","Прозрачность",{0,.12,.25,.4},.12)
+option("opacity","Прозрачность",{0,.12,.25,.35,.46,.58,.67},.46,{"0%","12%","25%","35%","46%","58%","67%"})
 option("scope","Область",{"Lucid","Tagged"},"Lucid",{"LUCID","Мои GUI"})
 local themes={
+    Liquid={C(18,30,51),C(54,73,102),white},
     Obsidian={C(10,11,17),C(31,32,43),C(225,229,240)},
     Aurora={C(22,20,43),C(43,38,70),C(243,236,255)},
     Paper={C(226,230,239),C(197,205,222),C(26,33,47)},
@@ -1702,13 +1939,13 @@ local function report()
         local count=0
         for _ in pairs(M) do count+=1 end
         local active=0;for _,f in ipairs(order)do if f.opt.enabled then active+=1 end end
-        info.Text=active.."/10 включено    /    "..(count>0 and ("Модули игры · "..count.."/11") or "Стандартный Roblox")
+        info.Text=active.."/10 включено    /    "..(count>0 and ("Модули игры · "..count.."/12") or "Стандартный Roblox")
     end
 end
 style();show(nil)
 connect(Run.RenderStepped,function(dt)
     if not screen.Parent then unload(true);return end
-    animateMenu(dt)
+    reflect(dt);animateMenu(dt)
     age+=dt;check+=dt;poll+=dt
     if check>=4 then check=0;discover() end
     if age>.25 then
