@@ -225,14 +225,14 @@ local themes={
     Paper={C(232,238,244),C(205,216,230),C(26,35,47)},Mist={C(26,44,55),C(40,67,80),white},
     Retro={C(42,31,29),C(76,51,42),C(255,227,180)}
 }
-local launch=button(screen," LUCID FX 5",U(12,68),U(108,37))
+local launch=button(screen," LUCID FX 6",U(12,68),U(108,37))
 local jewel=make("Frame",launch,{Size=U(8,8),Position=U(11,14),Rotation=45,BorderSizePixel=0});round(jewel,2)
 local launchRim=make("UIStroke",launch,{ApplyStrokeMode=Enum.ApplyStrokeMode.Border,Transparency=.56})
 local groupOf={Hotbar=2,Scoreboard=2,Crosshair=2,Keystrokes=2,DynamicIsland=2,TargetHUD=2,PotionHUD=2,
-    ChinaHat=3,Wings=3,EnchantGlint=3,TotemCubes=3,ArmorBreak=3,Streamer=4,
+    ChinaHat=3,Wings=3,EnchantGlint=3,TotemCubes=3,ArmorBreak=3,Streamer=4,NameTags=2,FriendLooks=3,WorldParticles=3,HitParticles=3,AfterImage=3,
     GUIStyles=4,CustomFont=4}
 local initials={Hotbar="HB",Scoreboard="SB",Crosshair="CH",Keystrokes="KS",DynamicIsland="DI",TargetHUD="TG",PotionHUD="FX",
-    ChinaHat="HT",Wings="WG",EnchantGlint="GL",TotemCubes="TC",ArmorBreak="AB",Streamer="SM",
+    ChinaHat="HT",Wings="WG",EnchantGlint="GL",TotemCubes="TC",ArmorBreak="AB",Streamer="SM",NameTags="NT",FriendLooks="FR",WorldParticles="WP",HitParticles="HP",AfterImage="AI",
     GUIStyles="UI",CustomFont="Aa"}
 local defaultColors={ChinaHat=2,Wings=6,EnchantGlint=2}
 local function paint(id)
@@ -457,7 +457,7 @@ local function install(id,title,group,fn)
         count+=1;local b=button(panelPage,text,U(0,0),UDim2.new(1,-5,0,38));b.LayoutOrder=count
         connect(b.Activated,cb);return b
     end
-    if id~="CustomFont" and id~="Streamer" then option("color","Цвет",{1,2,3,4,5,6,7,8},opt.color,hues) end
+    if id~="CustomFont" and id~="Streamer" and id~="FriendLooks" then option("color","Цвет",{1,2,3,4,5,6,7,8},opt.color,hues) end
     fn(m,opt,hud,accent,option,action)
     m.switch=action("Включить / выключить",toggle);m.lastColor=paint(id)
     if m.change then m.change() end
@@ -541,6 +541,7 @@ onStop=function()hideNative("Crosshair",false)end
 m.change,m.stop,m.tick=onChange,onStop,onTick
 end)
 
+local looks={}
 do
 -- Local world effects. Geometry is built in local space once, then moved by joint.
 local pi,sin,cos=math.pi,math.sin,math.cos
@@ -633,7 +634,7 @@ local function speedSample(last,position,dt,previous)
     return previous+(math.min(d/dt/19,1)-previous)*(1-math.exp(-dt*6))
 end
 
-install("ChinaHat","China Hat","Видно от третьего лица",function(m,opt,hud,accent,option,action)
+looks.ChinaHat=function(m,opt,hud,accent,option,action,peer)
 local onChange,onStop,onTick
 option("style","Форма",{"Cone","Lotus","Eclipse","Pagoda","Halo","Crown"},"Lotus",{"Конус","Лотос","Затмение","Пагода","Нимб","Корона"})
 option("radius","Размер",{1.65,2.1,2.6,3.1},2.1)
@@ -757,8 +758,8 @@ local function build()
     end
 end
 onTick=function(dt)
-    if read("cam","isFirstPerson") then if model then clear()end;return end
-    local head=bodyPart("Head")
+    if not peer and read("cam","isFirstPerson") then if model then clear()end;return end
+    local head=peer and peer.head or (not peer and bodyPart("Head"))
     local camera=workspace.CurrentCamera
     if not head or not camera or (camera.CFrame.Position-head.Position).Magnitude<2 then
         if model then clear() end;return
@@ -787,9 +788,10 @@ onTick=function(dt)
 end
 
 m.change,m.stop,m.tick=onChange,onStop,onTick
-end)
+end
+install("ChinaHat","China Hat","Видно от третьего лица",looks.ChinaHat)
 
-install("Wings","Wings","С элитрами и без · вид от третьего лица",function(m,opt,hud,accent,option,action)
+looks.Wings=function(m,opt,hud,accent,option,action,peer)
 local onChange,onStop,onTick
 option("style","Стиль",{"Angel","Moth","Dragon","Ribbon","Crystal","Solar"},"Moth",{"Ангел","Мотылёк","Дракон","Ленты","Кристалл","Солнечные"})
 option("size","Размах",{.75,1,1.35,1.65},1)
@@ -1003,8 +1005,8 @@ local function build()
     end
 end
 onTick=function(dt)
-    if read("cam","isFirstPerson") then if model then clear()end;return end
-    local torso=bodyPart("Torso")
+    if not peer and read("cam","isFirstPerson") then if model then clear()end;return end
+    local torso=peer and peer.torso or (not peer and bodyPart("Torso"))
     local cam=workspace.CurrentCamera
     if not torso or not cam or (cam.CFrame.Position-torso.Position).Magnitude<2 then
         if model then clear() end;return
@@ -1040,6 +1042,249 @@ onTick=function(dt)
 end
 
 m.change,m.stop,m.tick=onChange,onStop,onTick
+end
+install("Wings","Wings","С элитрами и без · вид от третьего лица",looks.Wings)
+
+-- Shared lightweight light bloom. No texture downloads or physics.
+local function glow(part,size,color)
+    local board=make("BillboardGui",part,{Size=UDim2.fromScale(size,size),AlwaysOnTop=false,LightInfluence=0,MaxDistance=135})
+    local out={}
+    for i=1,3 do
+        local d=1/(1+(i-1)*.86)
+        local disk=make("Frame",board,{AnchorPoint=Vector2.new(.5,.5),Position=UDim2.fromScale(.5,.5),Size=UDim2.fromScale(d,d),
+            BackgroundColor3=color,BorderSizePixel=0,BackgroundTransparency=1})
+        round(disk,500);out[i]=disk
+    end
+    return function(k)
+        for i,disk in ipairs(out)do disk.BackgroundTransparency=1-math.clamp(k,0,1)*(.034*i*i) end
+    end
+end
+install("WorldParticles","World Particles","Объёмные частицы вокруг персонажа",function(m,opt,hud,accent,option,action)
+    option("style","Форма",{"Firefly","Sakura","Stardust","Comet"},"Firefly",{"Светлячки","Сакура","Звёзды","Кометы"})
+    option("amount","Плотность",{24,48,80,120},48)
+    option("radius","Радиус",{12,20,32,44},20)
+    option("speed","Скорость",{.5,1,1.6,2.2},1)
+    option("scale","Размер",{.65,1,1.5,2},1)
+    local field,origin,items,clock,elapsed=nil,nil,{},0,0
+    local rng=Random.new()
+    local function clear()
+        if field then field:Destroy()end
+        field=nil;origin=nil;table.clear(items)
+    end
+    local function spawn(at,i)
+        local style=opt.style
+        local s=rng:NextNumber(.6,1.32)*opt.scale
+        local hue=accent():Lerp(white,rng:NextNumber(.04,.62))
+        if style=="Sakura" then hue=C(255,144,191):Lerp(hue,.27) end
+        local dim=style=="Sakura" and V(.144,.032,.27) or V(.084,.084,.084)
+        local part=localPart(field,dim*s,hue,style=="Sakura" and Enum.Material.SmoothPlastic or Enum.Material.Neon)
+        part.Transparency=1
+        local a={p=part,offset=V(rng:NextNumber(-1,1),rng:NextNumber(-1,1),rng:NextNumber(-1,1))*opt.radius+at,
+            phase=rng:NextNumber(0,2*pi),speed=rng:NextNumber(.7,1.4),s=s,age=0}
+        if style=="Sakura" then
+            a.fold=localPart(field,V(.11,.028,.235)*s,hue:Lerp(white,.4),Enum.Material.SmoothPlastic)
+            a.fold.Transparency=1
+        else
+            part.Shape=Enum.PartType.Ball
+            if style=="Comet" then a.tail=ribbon(part,.12*s,hue,.28,.14)
+            elseif style=="Stardust" then
+                a.star=localPart(field,V(.026,.42,.026)*s,white)
+                a.cross=localPart(field,V(.25,.023,.023)*s,hue)
+                a.star.Transparency=1;a.cross.Transparency=1
+            end
+            if not mobile or i%2==1 then a.light=glow(part,1.18*s,hue)end
+        end
+        return a
+    end
+    m.tick=function(dt,raw)
+        elapsed=elapsed+(raw or dt)
+        if elapsed<(slowFrames and .048 or .022)then return end
+        local step=math.min(.1,elapsed)*opt.speed;elapsed=0;clock=clock+step
+        local cam=workspace.CurrentCamera
+        if not cam then return end
+        local at=cam.CFrame.Position
+        local r=opt.radius
+        if origin and (origin-at).Magnitude>r then clear()end
+        origin=at
+        field=field or make("Folder",workspace,{Name="LucidAir"})
+        local limit=math.min(opt.amount,mobile and 48 or 120)
+        local face=cam.CFrame.Rotation
+        for i=1,limit do
+            local a=items[i] or spawn(at,i);items[i]=a
+            local t=clock*a.speed+a.phase
+            local drift=V(.51*sin(t*.71),.37*cos(t*.85)+.12,.42*sin(t))
+            if opt.style=="Sakura" then drift=V(1.34+.85*sin(t),-1.6+.64*sin(t*2),.53*cos(t*.7))
+            elseif opt.style=="Comet" then drift=V(5.5,-8.7,1.5)
+            elseif opt.style=="Stardust" then drift=V(.18*sin(t),.27,.12*cos(t)) end
+            local nextPos=a.offset+drift*step*a.speed
+            local d=nextPos-at
+            local function wrap(x)return (x+r)%(2*r)-r end
+            if math.max(math.abs(d.X),math.abs(d.Y),math.abs(d.Z))>r then
+                nextPos=at+V(wrap(d.X),wrap(d.Y),wrap(d.Z))
+                if a.tail then a.tail:Clear()end
+                a.age=0
+            end
+            a.age=a.age+step;a.offset=nextPos
+            local distance=(nextPos-at).Magnitude
+            local k=math.clamp(math.min((1-distance/r)*4,(distance-1.4)*.7,a.age*4),0,1)
+            local blink=.48+.52*(.5+.5*sin(t*3))^2
+            local pose=cf(nextPos)
+            if a.fold then
+                pose=pose*rot(.5*sin(t*2),t*.85,t*2.15)
+                a.fold.CFrame=pose*cf(.097*a.s,.017*a.s,0)*rot(0,.14,.45)
+                a.fold.Transparency=1-.91*k
+            elseif a.star then
+                local f=pose*face*rot(0,0,.33*sin(t))
+                a.star.CFrame=f;a.cross.CFrame=f
+                a.star.Transparency=1-k*blink;a.cross.Transparency=1-k*blink
+            end
+            a.p.CFrame=pose;a.p.Transparency=1-k*(a.fold and .95 or blink)
+            if a.light then a.light(k*blink)end
+            if a.tail then a.tail.Enabled=k>.15 end
+        end
+    end
+    m.stop=clear;m.change=clear
+end)
+
+install("HitParticles","Hit Particles","Частицы при падении HP у цели",function(m,opt,hud,accent,option,action)
+    option("style","Форма",{"Prism","Stars","Orbit","Embers"},"Prism",{"Призма","Звёзды","Орбита","Искры"})
+    option("count","Количество",{8,14,22,32},14)
+    option("scale","Размер",{.65,1,1.5,2},1)
+    option("duration","Секунды",{.35,.55,.8,1.2},.55)
+    option("power","Разлёт",{.65,1,1.4},1)
+    local bursts={}
+    local rng=Random.new()
+    local function remove(i)local event=table.remove(bursts,i);event.folder:Destroy()end
+    local function clear()while #bursts>0 do remove(1)end end
+    local function emit(pos)
+        if not opt.enabled or not workspace.CurrentCamera then return end
+        while #bursts>=(mobile and 2 or 4)do remove(1)end
+        local view=workspace.CurrentCamera.CFrame.Rotation
+        local b={age=0,folder=make("Folder",workspace,{Name="LucidImpact"}),nodes={},pos=pos,view=view}
+        table.insert(bursts,b)
+        local n=math.min(opt.count,mobile and 16 or 32)
+        local phase=rng:NextNumber(-pi,pi)
+        local center=localPart(b.folder,V(.06,.06,.06),white)
+        center.CFrame=cf(pos);center.Transparency=1
+        b.light=glow(center,3.8*opt.scale,accent())
+        for i=1,n do
+            local angle=i*2*pi/n+phase+rng:NextNumber(-.14,.14)
+            local dir=view:VectorToWorldSpace(V(cos(angle),sin(angle),rng:NextNumber(-.52,.62))).Unit
+            local hue=accent():Lerp(white,rng:NextNumber(.08,.81))
+            local s=opt.scale*rng:NextNumber(.63,1.33)
+            local size=opt.style=="Prism" and V(.13,.25,.13) or opt.style=="Stars" and V(.064,.46,.05) or V(.105,.105,.105)
+            local p=localPart(b.folder,size*s,hue)
+            local node={p=p,dir=dir,angle=angle,radius=rng:NextNumber(1.12,3.55)*opt.power,s=s,size=size*s,spin=rng:NextNumber(-6,6)}
+            p.CFrame=cf(pos)
+            if opt.style=="Stars" then
+                node.cross=localPart(b.folder,V(.36,.064,.05)*s,white)
+                node.cross.CFrame=p.CFrame
+            elseif opt.style=="Orbit" or opt.style=="Embers" then
+                p.Shape=Enum.PartType.Ball
+                ribbon(p,s*.13,hue,opt.duration*.34,.08)
+            else
+                ribbon(p,s*.087,hue,opt.duration*.23,.17)
+            end
+            b.nodes[i]=node
+        end
+    end
+    m.burst=emit
+    action("Предпросмотр",function()
+        local cam=workspace.CurrentCamera
+        if cam and opt.enabled then
+            panel.Visible=false;launch.Visible=true
+            emit(cam.CFrame.Position+cam.CFrame.LookVector*7)
+        end
+    end)
+    m.tick=function(dt,raw)
+        for i=#bursts,1,-1 do
+            local b=bursts[i];b.age=b.age+(raw or dt)
+            local u=b.age/opt.duration
+            if u>=1 then remove(i)
+            else
+                local out=1-(1-u)^3
+                b.light((1-u)^8)
+                for _,a in ipairs(b.nodes)do
+                    local t=u*a.spin
+                    local pos=b.pos+a.dir*a.radius*out
+                    if opt.style=="Orbit" then
+                        local theta=a.angle+3.6*u
+                        pos=b.pos+b.view:VectorToWorldSpace(V(cos(theta),sin(theta)*.67,.42*sin(theta*2)))*out*a.radius
+                    elseif opt.style=="Embers" then pos=pos+V(.34*sin(t)*u,1.85*u*u,0)
+                    else pos=pos-V(0,1.72*u*u,0)end
+                    local f=cf(pos)*b.view*rot(0,0,t+a.angle)
+                    a.p.CFrame=a.cross and f or f*rot(t,.7+t,.78)
+                    a.p.Size=a.size*math.max(.06,1-u*u)
+                    a.p.Transparency=u^2.4
+                    if a.cross then
+                        a.cross.CFrame=f;a.cross.Size=V(.36,.064,.05)*a.s*math.max(.06,1-u*u)
+                        a.cross.Transparency=a.p.Transparency
+                    end
+                end
+            end
+        end
+    end
+    m.change=clear;m.stop=clear
+end)
+
+install("AfterImage","After Image","След движения · от третьего лица",function(m,opt,hud,accent,option,action)
+    option("style","Материал",{"Ghost","Neon","Ice"},"Ghost",{"Тень","Неон","Лёд"})
+    option("life","Секунды",{.25,.45,.7,1},.45)
+    option("threshold","Скорость",{4,10,16,24},10)
+    option("interval","Интервал",{.07,.12,.19,.3},.12)
+    local ghosts,last,elapsed,owner={},nil,0,nil
+    local function remove(i)local g=table.remove(ghosts,i);g.folder:Destroy()end
+    local function clear()
+        while #ghosts>0 do remove(1)end
+        last=nil;elapsed=0;owner=nil
+    end
+    local function snapshot(body)
+        while #ghosts>=(mobile and 3 or 6)do remove(1)end
+        local g={folder=make("Folder",workspace,{Name="LucidEcho"}),parts={},age=0}
+        table.insert(ghosts,g)
+        local hue=accent()
+        local material=opt.style=="Ghost" and Enum.Material.SmoothPlastic or opt.style=="Ice" and Enum.Material.Glass or Enum.Material.Neon
+        for _,q in ipairs(body:GetChildren())do
+            local name=q.Name:lower()
+            if q:IsA("BasePart") and q.Transparency<.95 and q.LocalTransparencyModifier<.95 and
+                (name=="head" or name:find("torso") or name:find("arm") or name:find("leg") or name:find("foot") or name:find("hand")) then
+                local p=localPart(g.folder,q.Size*.98,hue:Lerp(white,name=="head" and .42 or .06),material)
+                p.Transparency=.65;p.CFrame=q.CFrame
+                g.parts[#g.parts+1]=p
+            end
+        end
+    end
+    local preview=0
+    action("Предпросмотр",function()if opt.enabled then preview=2.2;panel.Visible=false;launch.Visible=true end end)
+    m.tick=function(dt,raw)
+        local body=char()
+        local cam=workspace.CurrentCamera
+        local t=body and (body:FindFirstChild("Torso") or body:FindFirstChild("UpperTorso"))
+        if not t or not cam or read("cam","isFirstPerson") or (cam.CFrame.Position-t.Position).Magnitude<2 then clear();return end
+        if owner~=body then clear();owner=body end
+        local delta=raw or dt
+        local dist=last and (last-t.Position).Magnitude or 0
+        elapsed=elapsed+delta;last=t.Position
+        if dist>12 then clear();return end
+        if elapsed>=opt.interval and (preview>0 or dist>opt.threshold*delta) then
+            snapshot(body);elapsed=0
+            if preview>0 then
+                for _,p in ipairs(ghosts[#ghosts].parts)do p.CFrame=p.CFrame+cam.CFrame.RightVector*(2.45*sin(preview*3))end
+            end
+        end
+        preview=math.max(0,preview-delta)
+        for i=#ghosts,1,-1 do
+            local g=ghosts[i];g.age=g.age+delta
+            local u=g.age/opt.life
+            if u>=1 then remove(i)
+            else
+                for _,p in ipairs(g.parts)do
+                    p.Transparency=1-.39*(1-u)^1.55
+                end
+            end
+        end
+    end
+    m.stop=clear;m.change=clear
 end)
 
 install("EnchantGlint","Enchant Glint","Оружие и броня · свечение по контуру",function(m,opt,hud,accent,option,action)
@@ -2010,7 +2255,7 @@ local onChange,onStop,onTick
 option("style","Форма",{"Capsule","Glass","Minimal"},"Capsule",{"Капсула","Стекло","Минимал"})
 option("metric","Данные",{"Both","FPS","Ping"},"Both",{"FPS + пинг","FPS","Пинг"})
 option("clock","Часы",{true,false},true,{"Да","Нет"})
-local island=button(hud,"",UDim2.new(.5,0,0,12),U(246,38));island.AnchorPoint=Vector2.new(.5,0)
+local island=button(hud,"",UDim2.new(.5,0,0,12),U(328,38));island.AnchorPoint=Vector2.new(.5,0)
 island:FindFirstChildOfClass("UICorner").CornerRadius=UDim.new(1,0)
 local border=make("UIStroke",island,{Thickness=1,Transparency=.82,Color=accent(),ApplyStrokeMode=Enum.ApplyStrokeMode.Border})
 plate(island,"hud",border,100)
@@ -2019,7 +2264,19 @@ island.AutoButtonColor=false
 local scale=make("UIScale",island,{Scale=fit()})
 local beacon=make("Frame",island,{Position=U(14,16),Size=U(7,7),BackgroundColor3=accent(),BorderSizePixel=0});round(beacon,7)
 local brand=label(island,"LUCID",13,U(25,0),U(48,38))
-local inner=label(island,"",12,U(83,0),UDim2.new(1,-97,0,38))
+local rank="dev"
+local badgeColors={user=C(194,210,231),media=C(192,146,255),dev=C(255,73,83)}
+local tint=badgeColors[rank]
+local icon=make("Frame",island,{Position=U(87,10),Size=U(18,18),BackgroundColor3=tint,BackgroundTransparency=.83,BorderSizePixel=0})
+round(icon,10)
+for _,shape in ipairs({{6,3,6,6},{3,10,12,5}}) do
+    local f=make("Frame",icon,{Position=U(shape[1],shape[2]),Size=U(shape[3],shape[4]),BackgroundColor3=tint,BorderSizePixel=0})
+    round(f,5)
+end
+local rankLabel=label(island,rank,13,U(109,0),U(41,38))
+rankLabel.TextXAlignment=Enum.TextXAlignment.Left;rankLabel.TextColor3=tint;rankLabel.Font=Enum.Font.GothamBold
+local split=divider:Clone();split.Position=U(151,12);split.Parent=island
+local inner=label(island,"",12,U(158,0),UDim2.new(1,-170,0,38))
 local identity=label(island,player.DisplayName,12,U(10,33),UDim2.new(1,-20,0,19))
 identity.Visible=false
 local chart=make("Frame",island,{Position=U(0,56),Size=UDim2.new(1,0,0,18),BackgroundTransparency=1,Visible=false})
@@ -2028,7 +2285,7 @@ for i=1,20 do
     columns[i]=make("Frame",chart,{AnchorPoint=Vector2.new(.5,1),Position=UDim2.fromScale(.12+(i-1)*.04,1),Size=U(4,2),BorderSizePixel=0,BackgroundTransparency=.25})
     round(columns[i],2)
 end
-local w,h,goalWidth=246,38,246
+local w,h,goalWidth=328,38,328
 local expanding=false;local elapsed,frames,fps=0,0,0
 connect(island.Activated,function()expanding=not expanding end)
 onChange=function()
@@ -2069,7 +2326,7 @@ onTick=function(dt,rawDt)
                 b.BackgroundColor3=accent();b.BackgroundTransparency=value and (1-i/20)*.6 or .84
             end
         end
-        goalWidth=math.min(300,math.max(173,112+#inner.Text*6.25));if not glass.enabled then border.Color=accent()end
+        goalWidth=math.min(388,math.max(240,184+#inner.Text*6.4));if not glass.enabled then border.Color=accent()end
     end
 end
 
@@ -2270,6 +2527,7 @@ install("Streamer","Streamer Mode","Локальные псевдонимы · F
         out[#out+1]=plain(s:sub(i))
         return table.concat(out)
     end
+    m.alias=function(p) return aliases[p.Name:lower()] or p.DisplayName end
     local function apply(o,r)
         local value=o[r.key]
         if value~=r.written then r.raw=value end
@@ -2341,6 +2599,9 @@ install("Streamer","Streamer Mode","Локальные псевдонимы · F
 end)
 -- Local visual overlays. The game retains ownership of every rig and armor part.
 do
+local cf,rot=CFrame.new,CFrame.Angles
+local mobile,black=Input.TouchEnabled,C(12,16,35)
+local pi,sin,cos=math.pi,math.sin,math.cos
 local slots={"armorHead","armorChest","armorLegs","armorFeet"}
 local function partSlot(name)
     local s=name:lower()
@@ -2384,6 +2645,322 @@ local function visibleBody(body)
     local _,shown=camera:WorldToViewportPoint(p.Position)
     return shown and (camera.CFrame.Position-p.Position).Magnitude<block()*28
 end
+install("FriendLooks","Friend Cosmetics","Крылья и шапки друзей · обмен кодом",function(m,opt,hud,accent,option,action)
+    local wings={"Angel","Moth","Dragon","Ribbon","Crystal","Solar"}
+    local hats={"Cone","Lotus","Eclipse","Pagoda","Halo","Crown"}
+    local sizes,radii,flaps,turns={.75,1,1.35,1.65},{1.65,2.1,2.6,3.1},{.5,1,1.8},{0,.5,1,2}
+    local function field(title,readOnly)
+        local r=action(title,function()end)
+        r.Text="   "..title;r.TextXAlignment=Enum.TextXAlignment.Left
+        local box=make("TextBox",r,{Position=UDim2.fromScale(.37,.08),Size=UDim2.fromScale(.61,.84),
+            Font=Enum.Font.Code,TextSize=14,ClearTextOnFocus=false,Text="",TextEditable=not readOnly,
+            TextColor3=white,BackgroundColor3=C(23,33,51),PlaceholderText="LFX6-…"})
+        round(box,7);return box
+    end
+    local output=field("Мой код",false)
+    local function export()
+        local w,h=all.Wings.opt,all.ChinaHat.opt
+        local function color(id)return table.find(colors,paint(id)) or 1 end
+        return string.format("LFX6-%d%d%d%d-%d%d%d%d",w.enabled and table.find(wings,w.style) or 0,
+            color("Wings"),table.find(sizes,w.size),table.find(flaps,w.speed),
+            h.enabled and table.find(hats,h.style) or 0,color("ChinaHat"),table.find(radii,h.radius),table.find(turns,h.speed))
+    end
+    local function parse(s)
+        if type(s)~="string" or #s>40 then return end
+        local t={s:upper():match("^%s*LFX6%-([0-6])([1-8])([1-4])([1-3])%-([0-6])([1-8])([1-4])([1-4])%s*$")}
+        if #t~=8 then return end
+        for i,k in ipairs(t)do t[i]=tonumber(k)end
+        return {Wings={style=wings[t[1]],color=t[2],size=sizes[t[3]],speed=flaps[t[4]]},
+            ChinaHat={style=hats[t[5]],color=t[6],radius=radii[t[7]],speed=turns[t[8]]}}
+    end
+    output.Text=export()
+    connect(output.FocusLost,function()output.Text=export()end)
+    local friends,roblox,cache,active={},{},{},{}
+    local markers,nextSearch=nil,0
+    local function allowed(p)
+        if friends[p.UserId]~=nil then return friends[p.UserId] end
+        if roblox[p.UserId] then return true end
+        if (not markers or not markers.Parent) and time()>=nextSearch then
+            markers=pg:FindFirstChild("LucidFriendMarkers",true);nextSearch=time()+2
+        end
+        return markers~=nil and markers.Parent~=nil and markers:FindFirstChild("Friend_"..tostring(p.UserId))~=nil
+    end
+    local selected
+    local function nextPlayer()
+        local list=Players:GetPlayers()
+        local at=table.find(list,selected) or 0
+        selected=nil
+        for i=1,#list do
+            local p=list[(at+i-1)%#list+1]
+            if p~=player then selected=p;break end
+        end
+    end
+    local pick=action("Следующий игрок  ›",function()nextPlayer()end)
+    local link=action("Добавить в друзья FX",function()
+        if selected then friends[selected.UserId]=not allowed(selected) end
+    end)
+    local input=field("Код друга",false)
+    local apply
+    local function record(p,code)
+        if not allowed(p) then return false end
+        local parsed=parse(code)
+        if not parsed then return false end
+        local old=cache[p.UserId]
+        if not old or old.code~=code then parsed.code=code;cache[p.UserId]=parsed end
+        return true
+    end
+    apply=action("Применить код друга",function()
+        if not selected or not allowed(selected) then apply.Text="Сначала добавь друга";return end
+        if not record(selected,input.Text) then apply.Text="Проверь код LFX6";return end
+        apply.Text="Образ сохранён";input.Text=""
+    end)
+    connect(input.Focused,function()apply.Text="Применить код друга"end)
+    action("Сбросить образ друга",function()if selected then cache[selected.UserId]=nil end end)
+    if pick.Activated then connect(pick.Activated,function()input.Text="";apply.Text="Применить код друга"end) end
+    local function check(p)
+        if p==player then return end
+        task.spawn(function()
+            local ok,yes=pcall(function()return player:IsFriendsWith(p.UserId)end)
+            if ok and not dead then roblox[p.UserId]=yes end
+        end)
+    end
+    for _,p in ipairs(Players:GetPlayers())do check(p)end
+    connect(Players.PlayerAdded,check)
+    -- Only read explicitly shared appearance codes. No messages are sent by the script.
+    pcall(function()
+        connect(game:GetService("TextChatService").MessageReceived,function(message)
+            if not opt.enabled or not message.TextSource then return end
+            local p=Players:GetPlayerByUserId(message.TextSource.UserId)
+            if p and p~=player and allowed(p) then record(p,message.Text) end
+        end)
+    end)
+    local function drop(p)
+        local a=active[p];if not a then return end
+        for _,fx in ipairs(a.effects)do fx.stop()end
+        active[p]=nil
+    end
+    local function stop()for p in pairs(active)do drop(p)end end
+    local function dress(p,style,head,torso)
+        local a=active[p]
+        if a and a.style~=style then drop(p);a=nil end
+        if not a then
+            a={style=style,effects={}};active[p]=a
+            for _,key in ipairs({"Wings","ChinaHat"}) do
+                local data=style[key]
+                if data.style then
+                    local fx={}
+                    looks[key](fx,data,nil,function()return colors[data.color]end,function()end,nil,a)
+                    a.effects[#a.effects+1]=fx
+                end
+            end
+        end
+        a.head=head;a.torso=torso;a.keep=true
+    end
+    local elapsed=1
+    m.tick=function(dt)
+        elapsed=elapsed+dt
+        if elapsed>.23 then
+            elapsed=0
+            if not output:IsFocused() and output.Text~=export() then output.Text=export() end
+            if not selected or not selected.Parent then nextPlayer() end
+            local labelText="Нет других игроков"
+            if selected then
+                local sm=all.Streamer
+                labelText=sm.opt.enabled and sm.alias and sm.alias(selected) or selected.Name
+            end
+            pick.Text="‹   "..labelText.."   ›"
+            link.Text=selected and allowed(selected) and "Убрать из друзей FX" or "Добавить в друзья FX"
+            m.note=selected and cache[selected.UserId] and allowed(selected) and "Образ получен · действует в этой сессии" or "Вставь код друга или получи его в чате"
+            for _,a in pairs(active)do a.keep=false end
+            local candidates={}
+            for _,p in ipairs(Players:GetPlayers())do
+                local style=cache[p.UserId]
+                if p~=player and style and allowed(p) then
+                    local b=bodyOf(p)
+                    local h=b and b:FindFirstChild("Head")
+                    local torso=b and (b:FindFirstChild("Torso") or b:FindFirstChild("UpperTorso"))
+                    if h and torso and visibleBody(b) and torso.Transparency<.99 then
+                        candidates[#candidates+1]={p,style,h,torso,(workspace.CurrentCamera.CFrame.Position-h.Position).Magnitude}
+                    end
+                end
+            end
+            table.sort(candidates,function(a,b)return a[5]<b[5]end)
+            for i=1,math.min(#candidates,mobile and 2 or 4)do
+                local c=candidates[i];dress(c[1],c[2],c[3],c[4])
+            end
+            for p,a in pairs(active)do if not a.keep then drop(p)end end
+        end
+        for p,a in pairs(active)do
+            if not a.head.Parent or not a.torso.Parent then drop(p)
+            else for _,fx in ipairs(a.effects)do fx.tick(dt)end end
+        end
+    end
+    m.stop=stop;m.change=stop
+end)
+
+install("NameTags","Name Tags","Имена, здоровье и дистанция",function(m,opt,hud,accent,option)
+    option("through","Сквозь стены",{true,false},true,{"Да","Нет"})
+    option("style","Форма",{"Glass","Compact","Line"},"Glass",{"Стекло","Компакт","Полоса"})
+    option("distance","Дальность",{12,24,48,80,120},48)
+    option("size","Масштаб",{.75,1,1.25,1.5},1)
+    option("hp","Здоровье",{true,false},true,{"Да","Нет"})
+    local wanted,records={},{}
+    local function register(o)
+        if o:IsA("BillboardGui") and o.Name:lower()=="nametag" and o.Parent and o.Parent.Name~="OwnNametagAnchor" then
+            wanted[o]=true
+        end
+    end
+    local function dispose(key)
+        local r=records[key]
+        if not r then return end
+        records[key]=nil
+        if r.guard then r.guard:Disconnect() end
+        if r.template and r.template.Parent then r.template.Visible=r.was end
+        r.board:Destroy()
+    end
+    local function clear()
+        for key in pairs(records) do dispose(key) end
+    end
+    connect(workspace.DescendantAdded,register)
+    connect(workspace.DescendantRemoving,function(o)if wanted[o] then wanted[o]=nil;dispose(o)end end)
+    for _,o in ipairs(workspace:GetDescendants())do register(o)end
+    local function build(key,point,frame)
+        local board=make("BillboardGui",pg,{Name="FXName",Adornee=point,AlwaysOnTop=opt.through,
+            MaxDistance=opt.distance*block(),Size=U(204*opt.size,38*opt.size),LightInfluence=0,ClipsDescendants=false})
+        local f=make("Frame",board,{AnchorPoint=Vector2.new(.5,.5),Position=UDim2.fromScale(.5,.5),Size=U(194,30),
+            BackgroundColor3=C(9,15,28),BackgroundTransparency=opt.style=="Line" and .47 or .12,BorderSizePixel=0})
+        round(f,opt.style=="Glass" and 12 or 5)
+        make("UIScale",f,{Scale=opt.size})
+        local rim=make("UIStroke",f,{Color=accent(),Thickness=1,Transparency=.48})
+        local title=label(f,"",13,U(9,0),U(105,28));title.TextXAlignment=Enum.TextXAlignment.Left
+        local hp=label(f,"",12,U(113,0),U(39,28))
+        local distance=label(f,"",11,U(152,0),U(38,28));distance.TextColor3=muted
+        local bar=make("Frame",f,{Position=U(10,26),Size=U(174,2),BackgroundColor3=accent(),BorderSizePixel=0})
+        round(bar,2)
+        if opt.style=="Compact" then
+            f.Size=U(150,24);distance.Visible=false;title.Size=U(102,23);hp.Size=U(36,23);hp.Position=U(109,0)
+        end
+        local r={board=board,title=title,health=hp,dist=distance,bar=bar,template=frame,rim=rim}
+        records[key]=r
+        if frame then
+            r.was=frame.Visible;frame.Visible=false
+            r.guard=frame:GetPropertyChangedSignal("Visible"):Connect(function()
+                if records[key]==r and frame.Visible then frame.Visible=false end
+            end)
+        end
+        return r
+    end
+    local function place(key,point,frame,display,hp,maxHp,offset)
+        local cam=workspace.CurrentCamera
+        if not cam or not point or not point:IsA("BasePart") or not point:IsDescendantOf(workspace) then dispose(key);return end
+        local d=(cam.CFrame.Position-point.Position).Magnitude/block()
+        local r=records[key]
+        if r and r.template~=frame then dispose(key);r=nil end
+        r=r or build(key,point,frame)
+        r.keep=true;r.board.Adornee=point;r.board.StudsOffsetWorldSpace=offset
+        r.board.Enabled=screen.Enabled and d<=opt.distance and d>.7 and (not hp or hp>0)
+        if r.title.Text~=display then r.title.Text=display end;r.dist.Text=string.format("%.0f б.",d)
+        r.health.Text=opt.hp and hp and string.format("%g♥",math.floor(hp+.5)) or ""
+        r.bar.Visible=opt.hp and hp~=nil and opt.style~="Compact"
+        local ratio=math.clamp((hp or 0)/math.max(1,maxHp or 20),0,1)
+        r.health.TextColor3=ratio<.31 and C(255,97,105) or accent()
+        r.bar.Size=U(174*ratio,2);r.bar.BackgroundColor3=r.health.TextColor3
+    end
+    local elapsed=1
+    m.tick=function(dt)
+        elapsed=elapsed+dt;if elapsed<.105 then return end;elapsed=0
+        for _,r in pairs(records)do r.keep=false end
+        local byName,used={},{}
+        local stream=all.Streamer
+        for _,p in ipairs(Players:GetPlayers())do
+            byName[p.Name]=p;byName[p.DisplayName]=p
+            local nick=p:GetAttribute("nametagName")
+            if type(nick)=="string" then byName[nick]=p end
+            if stream.opt.enabled and stream.alias then byName[stream.alias(p)]=p end
+        end
+        local function name(p)
+            if stream.opt.enabled and stream.alias then return stream.alias(p) end
+            return p.DisplayName
+        end
+        for gui in pairs(wanted)do
+            local frame=gui:FindFirstChild("NametagTemplate")
+            local main=frame and frame:FindFirstChild("main")
+            local hp=frame and frame:FindFirstChild("hp")
+            local point=gui.Adornee or gui.Parent
+            if point and point:IsA("Attachment") then point=point.Parent end
+            if point and point:IsA("Model") then point=point:FindFirstChild("Head") or center(point) end
+            if main and main:IsA("TextLabel") and point and point:IsA("BasePart") and point.Name~="OwnNametagAnchor" then
+                local text=main.Text:gsub("<[^>]+>",""):match("^%s*(.-)%s*$")
+                local p=byName[text]
+                if not p then
+                    local owner=point:FindFirstAncestorOfClass("Model")
+                    if owner then p=Players:GetPlayerFromCharacter(owner) or read("body","getBodyPlayer",owner) end
+                    if typeof(p)~="Instance" or not p:IsA("Player") then p=nil end
+                end
+                if p and p~=player then used[p]=true end
+                if p~=player and text~="" then
+                    local value=hp and hp:IsA("TextLabel") and tonumber((hp.Text:gsub("<[^>]+>","")):match("%d+%.?%d*") or "")
+                    local offset=gui.StudsOffsetWorldSpace+gui.StudsOffset
+                    if offset.Y<.2 then offset=V(0,point.Name=="Head" and 1.65 or block()*1.14,0) end
+                    place(gui,point,frame,p and name(p) or text,value,20,offset)
+                end
+            end
+        end
+        for _,p in ipairs(Players:GetPlayers()) do
+            if p~=player and not used[p] then
+                local b=bodyOf(p)
+                local head=b and b:FindFirstChild("Head")
+                local id=read("entity","getPlayerEntityId",p)
+                local e=id and read("entity","getEntityView",id)
+                if type(e)~="table" then e={} end
+                if head and not e.isHidden and not e.isInvisible and not e.isVanished then
+                    local h=humanoid(b)
+                    place(p,head,nil,name(p),tonumber(e.health) or (h and h.Health),tonumber(e.maxHealth) or (h and h.MaxHealth),V(0,1.6,0))
+                end
+            end
+        end
+        for key,r in pairs(records)do if not r.keep then dispose(key) end end
+    end
+    m.stop=clear;m.change=clear
+end)
+
+do
+    local sample,id,hp,untilTime,elapsed=nil,nil,nil,0,0
+    local hit=all.HitParticles
+    local render=hit.tick
+    hit.tick=function(dt,raw)
+        render(dt,raw)
+        elapsed=elapsed+dt
+        if elapsed<.047 then return end
+        elapsed=0
+        local now=time()
+        local e=read("combat","getTargetedEntity_5",6)
+        if type(e)=="table" and e.id and not e.isHidden and not e.isInvisible and not e.isVanished then
+            if e.id~=id then hp=nil end
+            sample=e;id=e.id;untilTime=now+.34
+        elseif now<untilTime and id then
+            sample=read("entity","getEntityView",id) or sample
+        else
+            sample=nil;id=nil;hp=nil
+        end
+        if sample then
+            local current=tonumber(sample.health)
+            if hp and current and current<hp and not sample.isHidden and not sample.isInvisible and not sample.isVanished then
+                local p=ownerOf(sample)
+                local b=bodyOf(p,sample)
+                local torso=center(b)
+                if p~=player and torso and visibleBody(b) then
+                    hit.burst(torso.Position+V(0,torso.Size.Y*.17,0))
+                end
+            end
+            hp=current
+        end
+    end
+    local clear=hit.stop
+    hit.stop=function()sample=nil;id=nil;hp=nil;clear()end
+    hit.change=hit.stop
+end
+
 local function segments(body,p,cover,slot,preview)
     local pieces,limbs,plates={},{},{}
     local function add(part,size,offset,index)
