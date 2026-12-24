@@ -137,7 +137,7 @@ local function read(key,method,...)
         if ok then return a,b,c end
     end
 end
-local dirs={Client={body="PlayerBodies",cam="CameraController",move="MovementController_5",view="ViewmodelController",
+local dirs={Client={equipment="CharacterEquipment",body="PlayerBodies",cam="CameraController",move="MovementController_5",view="ViewmodelController",
     fx="ActiveEffects",entity="EntityRenderer",combat="CombatController_5",inv="InventoryController_5",glint="GlintRenderer"},
     Shared={items="ItemLookup",cfg="Config",pot="PotionEffects",prop="PropertyValues"}}
 local loading={}
@@ -789,17 +789,79 @@ end
 m.change,m.stop,m.tick=onChange,onStop,onTick
 end)
 
-install("Wings","Wings","Видно от третьего лица",function(m,opt,hud,accent,option,action)
+install("Wings","Wings","Заменяет надетые элитры · вид от третьего лица",function(m,opt,hud,accent,option,action)
 local onChange,onStop,onTick
 option("style","Стиль",{"Angel","Moth","Dragon","Ribbon","Crystal","Solar"},"Moth",{"Ангел","Мотылёк","Дракон","Ленты","Кристалл","Солнечные"})
 option("size","Размах",{.75,1,1.35,1.65},1)
 option("speed","Анимация",{.5,1,1.8},1)
 local model,previous,time,speed,lift=nil,nil,0,0,0
+local native,added,removed,lastBody
+local masked={}
+local spread,arrival,scan=0,0,0
+local function restore(p)
+    local state=masked[p]
+    if not state then return end
+    masked[p]=nil
+    if p[state.key]==state.hidden then p[state.key]=state.value end
+end
+local function mask(p)
+    if masked[p] then return end
+    local key,hidden
+    if p:IsA("BasePart") or p:IsA("Decal") then
+        key,hidden="LocalTransparencyModifier",1
+    elseif p:IsA("SurfaceGui") then
+        key,hidden="Enabled",false
+    else return end
+    masked[p]={key=key,value=p[key],hidden=hidden}
+    p[key]=hidden
+end
+local function bindNative(folder)
+    if folder==native then return end
+    if added then added:Disconnect();removed:Disconnect();added=nil;removed=nil end
+    for p in pairs(masked) do restore(p) end
+    native=folder
+    if folder then
+        added=folder.DescendantAdded:Connect(mask)
+        removed=folder.DescendantRemoving:Connect(restore)
+        for _,p in ipairs(folder:GetDescendants()) do mask(p) end
+    end
+end
 local function clear()
+    bindNative(nil)
     if model then model.folder:Destroy();model=nil end
-    previous=nil;speed=0;lift=0
+    previous=nil;speed=0;lift=0;spread=0;arrival=0;scan=0;lastBody=nil
 end
 onChange=clear;onStop=clear
+local function wingFolder(owner)
+    local f=owner and owner:FindFirstChild("Wings")
+    if f and f:IsA("Folder") then return f end
+end
+local function findNative(body,dt)
+    local eq=read("equipment","findEquipmentModel",player)
+    if typeof(eq)=="Instance" then return wingFolder(eq) end
+    local direct=wingFolder(body) or wingFolder(player.Character)
+    if direct then return direct end
+    -- Equipment models share a name. Only accept welds to our own rig.
+    scan=scan-dt
+    if scan>0 then
+        if native and native:IsDescendantOf(workspace) then return native end
+        return nil
+    end
+    scan=.15
+    local group=workspace:FindFirstChild("CharacterEquipment")
+    if not group or not body then return end
+    local function ours(p)
+        return p and (p:IsDescendantOf(body) or (player.Character and p:IsDescendantOf(player.Character)))
+    end
+    for _,owner in ipairs(group:GetChildren()) do
+        local f=wingFolder(owner)
+        if f then
+            for _,w in ipairs(f:GetDescendants()) do
+                if w:IsA("Weld") and (ours(w.Part0) or ours(w.Part1)) then return f end
+            end
+        end
+    end
+end
 local sides={-1,1}
 local function build()
     local r=rig("LucidWings");model=r
@@ -1003,24 +1065,38 @@ local function build()
     end
 end
 onTick=function(dt)
-    if read("cam","isFirstPerson") then if model then clear()end;return end
-    local torso=bodyPart("Torso")
+    local item=player:GetAttribute("armorChest")
+    local body=char()
+    if body~=lastBody and model then clear() end
     local cam=workspace.CurrentCamera
-    if not torso or not cam or (cam.CFrame.Position-torso.Position).Magnitude<2 then
-        if model then clear() end;return
+    local torso=bodyPart("Torso")
+    if not body or not torso or not cam or read("cam","isFirstPerson")
+        or (cam.CFrame.Position-torso.Position).Magnitude<2
+        or (item~=nil and not tostring(item):match("^glider@") and item~="glider") then
+        if model then clear() end
+        return
     end
-    if not model then build()end
+    local folder=findNative(body,dt)
+    if not folder then
+        if model then clear() end
+        return
+    end
+    lastBody=body
+    if not model then build() end
+    local flying=read("move","isGliding")
+    spread=spread+((flying and 1 or 0)-spread)*(1-math.exp(-dt*8))
+    arrival=math.min(1,arrival+dt*3)
     speed=speedSample(previous,torso.Position,dt,speed)
     local rising=previous and math.clamp((torso.Position.Y-previous.Y)/math.max(.01,dt*17),-1,1) or 0
     lift+=(rising-lift)*(1-math.exp(-dt*7))
-    previous=torso.Position;time+=dt*opt.speed*(2.3+speed*.94)
+    previous=torso.Position;time=time+dt*opt.speed*(2.3+speed*.94+spread*1.6)
     local b,z=model.bases,opt.size
     local origin=torso.CFrame*cf(0,.19,.86)
     b[1]=origin
     for index,side in ipairs(sides)do
         local stroke=sin(time)
-        local fold=.24+speed*.28+stroke*(opt.style=="Moth" and .31 or .145)
-        local hinge=origin*cf(side*.15,0,.04)*rot(0,-side*fold,side*(.075*stroke+.14*lift))
+        local fold=.32+speed*.18+stroke*(opt.style=="Moth" and .31 or .145)+.63*(1-arrival)^2-.27*spread
+        local hinge=origin*cf(side*.15,0,.04)*rot(0,-side*fold,side*(.075*stroke+.14*lift+.23*spread-.34*(1-arrival)^2))
         local joint=hinge*cf(side*1.25*z,.95*z,0)
         b[index*2]=hinge
         if opt.style=="Moth" then
@@ -1037,6 +1113,13 @@ onTick=function(dt)
         end
     end
     model.flush()
+    bindNative(folder)
+    for p,state in pairs(masked) do
+        if p[state.key]~=state.hidden then
+            state.value=p[state.key]
+            p[state.key]=state.hidden
+        end
+    end
 end
 
 m.change,m.stop,m.tick=onChange,onStop,onTick
