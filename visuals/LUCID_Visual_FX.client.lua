@@ -1,5 +1,7 @@
--- LUCID / FX Glass. LocalScript, StarterPlayerScripts.
+-- LUCID / FX Boxer. LocalScript, StarterPlayerScripts.
 -- Local visuals only. Public client modules are optional, no client requests.
+-- Optional Roblox audio asset ID, or put a Sound named BoxerHit in ReplicatedStorage.
+local BOXER_HIT_ID = 0
 local Players=game:GetService("Players")
 local player=Players.LocalPlayer
 local pg=player:WaitForChild("PlayerGui")
@@ -138,7 +140,7 @@ local function read(key,method,...)
 end
 local dirs={Client={body="PlayerBodies",cam="CameraController",move="MovementController_5",view="ViewmodelController",
     fx="ActiveEffects",entity="EntityRenderer",combat="CombatController_5",inv="InventoryController_5",glint="GlintRenderer"},
-    Shared={items="ItemLookup",cfg="Config",pot="PotionEffects",prop="PropertyValues"}}
+    Shared={audio="SoundIds",images="ImageIds",net="Network",items="ItemLookup",cfg="Config",pot="PotionEffects",prop="PropertyValues"}}
 local loading={}
 local function discover()
     for d,files in pairs(dirs) do
@@ -227,13 +229,13 @@ local themes={
 local launch=button(screen,"  LUCID   FX",U(12,68),U(108,37))
 local jewel=make("Frame",launch,{Size=U(8,8),Position=U(11,14),Rotation=45,BorderSizePixel=0});round(jewel,2)
 local launchRim=make("UIStroke",launch,{ApplyStrokeMode=Enum.ApplyStrokeMode.Border,Transparency=.56})
-local groupOf={Crosshair=2,Keystrokes=2,DynamicIsland=2,TargetHUD=2,PotionHUD=2,
+local groupOf={Snow=3,Hotbar=2,Hearts=2,Scoreboard=2,Boxer=3,HitParticles=3,CustomArmor=3,Crosshair=2,Keystrokes=2,DynamicIsland=2,TargetHUD=2,PotionHUD=2,
     ChinaHat=3,Wings=3,EnchantGlint=3,
     GUIStyles=4,CustomFont=4}
-local initials={Crosshair="CH",Keystrokes="KS",DynamicIsland="DI",TargetHUD="TG",PotionHUD="FX",
+local initials={Snow="SN",Hotbar="HB",Hearts="HP",Scoreboard="SB",Boxer="BX",HitParticles="FX",CustomArmor="AR",Crosshair="CH",Keystrokes="KS",DynamicIsland="DI",TargetHUD="TG",PotionHUD="FX",
     ChinaHat="HT",Wings="WG",EnchantGlint="GL",
     GUIStyles="UI",CustomFont="Aa"}
-local defaultColors={ChinaHat=2,Wings=6,EnchantGlint=2}
+local defaultColors={Snow=5,Boxer=8,Hearts=3,CustomArmor=6,HitParticles=4,ChinaHat=2,Wings=6,EnchantGlint=2}
 local function paint(id)
     local f=all[id]
     local ui=all.GUIStyles
@@ -284,7 +286,7 @@ local function show(m)
     current=m;index.Visible=not m;back.Visible=m~=nil
     heading.Text=m and m.title or "LUCID    /    FX"
     if m then m.page.Visible=true end
-    info.Text=m and m.note or "10 функций   •   Настройки"
+    info.Text=m and m.note or "17 функций   •   Настройки"
 end
 connect(launch.Activated,function()panel.Visible=true;launch.Visible=false;show(nil)end)
 connect(back.Activated,function()show(nil)end)
@@ -366,6 +368,49 @@ local function animateMenu(dt)
         end
     end
 end
+local runtime={events={},bound={},covered={}}
+function runtime.listen()
+    if not M.net or type(M.net.Connect)~="function" then return end
+    for name,callback in pairs(runtime.events)do
+        if not runtime.bound[name] then
+            local function safe(...)
+                if dead then return end
+                local ok,msg=pcall(callback,...)
+                if not ok then warn("[LUCID FX]",name,msg)end
+            end
+            local ok,result=pcall(M.net.Connect,name,safe)
+            if ok and result~=false then runtime.bound[name]=safe end
+        end
+    end
+end
+function runtime.disconnect()
+    for name,listener in pairs(runtime.bound)do pcall(M.net.Disconnect,name,listener)end
+    table.clear(runtime.bound)
+end
+-- Scoped local overrides, restored only while the last value still belongs to us.
+local function changes()
+    local edits,created={},{}
+    local function set(o,key,value)
+        if not o then return end
+        local rec=edits[o] or {};edits[o]=rec
+        local old=rec[key]
+        if not old or old[2]~=o[key] then rec[key]={o[key],value} else old[2]=value end
+        if o[key]~=value then o[key]=value end
+    end
+    local function own(obj)created[#created+1]=obj;return obj end
+    local function reset()
+        for o,rec in pairs(edits)do
+            for key,entry in pairs(rec)do
+                if o[key]==entry[2] then pcall(function()o[key]=entry[1]end)end
+            end
+        end
+        for i=#created,1,-1 do created[i]:Destroy()end
+        table.clear(edits);table.clear(created)
+    end
+    return set,own,reset
+end
+
+
 local function install(id,title,group,fn)
     local panelPage=page()
     local row=make("Frame",index,{BackgroundTransparency=1,Size=UDim2.new(1,-5,0,48),LayoutOrder=#order+1})
@@ -577,6 +622,7 @@ local function rig(name)
         end
     end
     function r.flush()
+        if #parts==0 then return end
         for i=1,#parts do poses[i]=r.bases[joints[i]]*locals[i] end
         workspace:BulkMoveTo(parts,poses,Enum.BulkMoveMode.FireCFrameChanged)
     end
@@ -996,6 +1042,437 @@ end
 m.change,m.stop,m.tick=onChange,onStop,onTick
 end)
 
+install("Snow","Interactive Snow","Снег на открытой земле · следы тают",function(m,opt,hud,accent,option)
+    option("depth","Слой",{.04,.085,.14},.085,{"Иней","Снег","Сугроб"})
+    option("radius","Радиус",{3,5,7},mobile and 3 or 5)
+    option("regrow","Засыпание",{3,7,14},7)
+    local folder,tiles,offsets={}, {},{}
+    folder=nil
+    local cursor,elapsed,clock=1,0,0
+    local params=RaycastParams.new()
+    params.FilterType=Enum.RaycastFilterType.Exclude
+    params.RespectCanCollide=true
+    local function reset()
+        if folder then folder:Destroy();folder=nil end
+        table.clear(tiles);table.clear(offsets);cursor=1
+        for i=-opt.radius,opt.radius do for j=-opt.radius,opt.radius do
+            local d=i*i+j*j
+            if d<=opt.radius^2 then table.insert(offsets,{x=i,z=j,d=d})end
+        end end
+        table.sort(offsets,function(a,b)return a.d<b.d end)
+    end
+    m.stop=reset;m.change=reset
+    local function brush(pos,s)
+        local tile=tiles[math.floor(pos.X/s).."/"..math.floor(pos.Z/s)]
+        if tile and math.abs(pos.Y-tile.y)<s*1.35 then tile.touch=clock end
+    end
+    m.tick=function(dt)
+        elapsed+=dt;clock+=dt
+        if elapsed<.067 then return end
+        local step=elapsed;elapsed=0
+        local pos,_,custom=motion()
+        if not pos then if folder then reset()end;return end
+        local s=block()
+        local x,z=math.floor(pos.X/s),math.floor(pos.Z/s)
+        if not folder then folder=make("Folder",workspace,{Name="LucidSnow"})end
+        local exclude={folder}
+        local body=char();if body then table.insert(exclude,body)end
+        if workspace.CurrentCamera then table.insert(exclude,workspace.CurrentCamera)end
+        params.FilterDescendantsInstances=exclude
+        for n=1,(mobile and 3 or 6)do
+            local off=offsets[cursor];cursor=cursor%#offsets+1
+            local ix,iz=x+off.x,z+off.z
+            local key=ix.."/"..iz
+            local p=V((ix+.5)*s,pos.Y+2*s,(iz+.5)*s)
+            local hit=workspace:Raycast(p,V(0,-6*s,0),params)
+            local t=tiles[key]
+            if hit and hit.Normal.Y>.96 and hit.Material~=Enum.Material.Water and
+                (not hit.Instance:IsA("BasePart") or hit.Instance.Anchored) and
+                not workspace:Raycast(hit.Position+V(0,.1,0),V(0,42*s,0),params) then
+                if not t then
+                    local shade=white:Lerp(accent(),.31):Lerp(C(148,185,235),.08+.08*math.sin(ix*8+iz*3))
+                    t={x=ix,z=iz,amount=.03,p=localPart(folder,V(s,.01,s),shade,Enum.Material.Snow)}
+                    tiles[key]=t
+                end
+                t.y=hit.Position.Y
+            elseif t then t.p:Destroy();tiles[key]=nil end
+        end
+        if not custom or read("move","isOnGround")~=false then brush(pos,s)end
+        local entities=read("entity","getEntityViewList_5")
+        if type(entities)=="table" then
+            local n=0
+            for _,e in pairs(entities)do
+                if type(e)=="table" and e.player and typeof(e.position)=="Vector3" and not e.isHidden and not e.isInvisible and not e.isVanished then brush(e.position*s,s)end
+                n+=1;if n>=32 then break end
+            end
+        end
+        for key,t in pairs(tiles)do
+            local d=(t.x-x)^2+(t.z-z)^2
+            if d>opt.radius^2 or math.abs(pos.Y-t.y)>s*5 then t.p:Destroy();tiles[key]=nil
+            else
+                if t.touch and clock-t.touch<.28 then t.amount=.05 else t.amount=math.min(1,t.amount+step/(t.touch and opt.regrow or 1.4))end
+                local height=math.max(.012,s*opt.depth*t.amount)
+                t.p.Size=V(s+.004,height,s+.004)
+                t.p.CFrame=cf((t.x+.5)*s,t.y+height*.5,(t.z+.5)*s)
+                t.p.Transparency=1-t.amount*.95*math.clamp(opt.radius+.25-math.sqrt(d),0,1)
+            end
+        end
+    end
+end)
+
+local function partsOf(o)
+    if not o then return {} end
+    if o:IsA("BasePart") then return {o}end
+    local out={}
+    for _,v in ipairs(o:GetDescendants())do if v:IsA("BasePart")then out[#out+1]=v end end
+    return out
+end
+install("CustomArmor","Custom Armor","Только своя надетая броня",function(m,opt,hud,accent,option)
+    option("style","Облик",{"Knight","Ronin","Void"},"Ronin",{"Рыцарь","Ронин","Обсидиан"})
+    option("glow","Подсветка",{.25,.55,1},.55)
+    local shell,original,anchors,scan,body,time=nil,nil,{},1,nil,0
+    local set,own,restore=changes()
+    local function clear()
+        if shell then shell.folder:Destroy();shell=nil end
+        restore();table.clear(runtime.covered);table.clear(anchors)
+        scan=1;original=nil;body=nil
+    end
+    m.stop=clear;m.change=clear
+    local function build(c,armor)
+        clear();scan=0;original=armor;body=c
+        local native=partsOf(armor)
+        if #native==0 then return end
+        shell=rig("LucidCustomArmor")
+        local hue=accent();local deep=black:Lerp(hue,.16)
+        local silver=C(187,203,219):Lerp(hue,.32)
+        for i,p in ipairs(native)do
+            if i>48 then break end
+            if p.Transparency<.98 and (p.LocalTransparencyModifier or 0)<.98 then
+                local sz=p.Size
+                local x,y,z=sz.X,sz.Y,sz.Z
+                local mat=opt.style=="Knight" and silver or deep
+                -- Reuse the game's fitted mesh when possible, without duplicating any scripts or joints.
+                local copy
+                if p:IsA("MeshPart") and p.Archivable then
+                    local ok,v=pcall(function()
+                        local clone=p:Clone()
+                        clone:ClearAllChildren();clone.TextureID=""
+                        clone.Anchored=true;clone.CanCollide=false;clone.CanQuery=false;clone.CanTouch=false
+                        clone.CastShadow=false;clone.LocalTransparencyModifier=0
+                        clone.Color=mat;clone.Material=Enum.Material.Metal;clone.Parent=shell.folder
+                        return clone
+                    end)
+                    if ok then copy=v end
+                end
+                if not copy then
+                    shell.box(i,cf(),sz*1.012,mat,.02,Enum.Material.Metal)
+                end
+                anchors[i]={source=p,copy=copy}
+                set(p,"LocalTransparencyModifier",1);runtime.covered[p]=true
+                if i<=16 and x>.22 and y>.24 and z>.12 then
+                    local function trim(y0,w,h,ang,col)
+                        shell.box(i,cf(0,y0,-z*.519)*rot(0,0,ang),V(w,h,.046),col,1-opt.glow)
+                    end
+                    local head=p.Name:lower():find("head") or p.Name:lower():find("helmet")
+                    if opt.style=="Ronin" then
+                        for j=-1,1 do
+                            shell.box(i,cf(0,y*.235*j,0),V(x*1.043,y*.138,z*1.04),deep:Lerp(hue,.23+j*.06),.02,Enum.Material.Metal)
+                            trim(y*.235*j-y*.052,x*1.04,.034,0,hue)
+                        end
+                    elseif opt.style=="Void" then
+                        for _,sign in ipairs({-1,1})do
+                            shell.box(i,cf(sign*x*.18,0,-z*.53)*rot(0,0,sign*.55),V(x*.09,y*.52,.06),hue,.13)
+                        end
+                        local gem=shell.box(i,cf(0,y*.14,-z*.55)*rot(.36,.43,.75),V(1,1,1)*math.min(x,y)*.21,hue,.07)
+                        sparkles(socket(gem,cf()),hue,1,.1,.14,.4)
+                    else
+                        for _,sign in ipairs({-1,1})do
+                            shell.box(i,cf(0,sign*y*.4,0),V(x*1.06,.062,z*1.06),deep,.03,Enum.Material.Metal)
+                        end
+                        trim(0,x*.095,y*.78,0,hue);trim(y*.18,x*.69,.046,0,hue)
+                    end
+                    if head then trim(.07*y,.8*x,.077,0,white)end
+                end
+            end
+        end
+        if not next(anchors)then clear()end
+    end
+    m.tick=function(dt)
+        scan+=dt;time+=dt
+        local cam=workspace.CurrentCamera
+        if not cam or read("cam","isFirstPerson")then if shell then clear()end;return end
+        if scan>=.28 then
+            local c=char()
+            local armor=c and c:FindFirstChild("Armor",true)
+            if armor and (armor~=original or body~=c) then build(c,armor)
+            elseif not armor and shell then clear()end
+            scan=0
+        end
+        if not shell then return end
+        local hasParts=false
+        for i,a in pairs(anchors)do
+            if not a.source.Parent then clear();return end
+            shell.bases[i]=a.source.CFrame
+            if a.copy then a.copy.CFrame=a.source.CFrame else hasParts=true end
+        end
+        if hasParts or next(anchors) then shell.flush()end
+    end
+end)
+
+install("Boxer","Boxer","Меч → перчатка · вид от первого лица",function(m,opt,hud,accent,option,action)
+    option("style","Модель",{"Classic","Midnight","Gold"},"Classic",{"Ринг","Ночь","Чемпион"})
+    option("size","Размер",{.8,1,1.22},1)
+    option("sound","Звук",{true,false},true,{"Да","Нет"})
+    option("volume","Громкость",{.25,.5,.75,1},.75)
+    local set,own,restore=changes()
+    local glove,anchor,scan,phase,strike=nil,nil,1,0,1
+    local function clear()
+        restore()
+        if glove then glove.folder:Destroy();glove=nil end
+        runtime.sword=nil;anchor=nil;scan=1
+    end
+    m.change=clear;m.stop=clear
+    local function sword()
+        local cam=workspace.CurrentCamera
+        if not cam then return end
+        local vm=cam:FindFirstChild("Viewmodel") or cam:FindFirstChild("ViewModel")
+        local item=read("view","getShownItemModel")
+        if typeof(item)=="table" then item=item.model or item.itemModel end
+        if typeof(item)~="Instance" or item==vm or not item.Parent then item=nil end
+        local stack=read("inv","getSelectedStack") or read("inv","getHandStack_5","main")
+        local key=type(stack)=="table" and stack.itemId or read("inv","getSelectedItemId")
+        local id=tostring(key or ""):lower():gsub("@.*","")
+        local info=M.items and M.items[id]
+        if id~="" and not id:find("sword") and not (info and info.kind=="sword")then return end
+        if not item and vm then
+            for _,p in ipairs(vm:GetChildren())do
+                if p.Name:lower():find("sword") and (p:IsA("Model") or p:IsA("BasePart"))then item=p;break end
+            end
+        end
+        local c=char()
+        item=item or (c and c:FindFirstChildOfClass("Tool"))
+        if not item or (id=="" and not item.Name:lower():find("sword")) then return end
+        if not item:IsA("Tool") and (not vm or not item:IsDescendantOf(vm))then return end
+        if read("cam","isFirstPerson")==false then return end
+        if item:IsA("Tool") and not vm then
+            local head=c and c:FindFirstChild("Head")
+            if head and (head.Position-cam.CFrame.Position).Magnitude>2 then return end
+        end
+        return item
+    end
+    local function fitGlove(item)
+        clear()
+        local pieces=partsOf(item)
+        if #pieces==0 then return end
+        runtime.sword=item;anchor=pieces[1]
+        for _,p in ipairs(pieces)do set(p,"LocalTransparencyModifier",1)end
+        glove=rig("LucidBoxer")
+        local leather=opt.style=="Gold" and C(220,154,54) or opt.style=="Midnight" and C(29,32,46) or accent()
+        local piping=opt.style=="Classic" and white or accent()
+        local function cushion(x,y,z,w,h,d,color,angle)
+            local p=glove.box(1,cf(x,y,z)*rot(0,0,angle or 0),V(1,1,1),color,0,Enum.Material.SmoothPlastic)
+            make("SpecialMesh",p,{MeshType=Enum.MeshType.Sphere,Scale=V(w,h,d)})
+        end
+        cushion(0,.1,-.17,.92,.94,1.02,leather)
+        cushion(0,.28,-.45,.97,.72,.72,leather:Lerp(white,.07))
+        cushion(-.346,-.08,-.09,.438,.68,.51,leather:Lerp(black,.17),.52)
+        cushion(-.025,-.18,.13,.83,.68,.73,leather:Lerp(black,.16))
+        glove.box(1,cf(0,-.42,.27),V(.7,.43,.57),black,0,Enum.Material.SmoothPlastic)
+        for _,y in ipairs({-.61,-.23})do glove.box(1,cf(0,y,.27),V(.72,.046,.591),piping,.04)end
+        glove.box(1,cf(0,-.42,.566)*rot(0,0,pi/4),V(.194,.194,.022),piping,.03)
+        glove.box(1,cf(0,-.42,.583)*rot(0,0,pi/4),V(.098,.098,.025),black,0)
+    end
+    runtime.punch=function()strike=0 end
+    action("Проверить звук",function()if runtime.play then runtime.play(true)end end)
+    m.tick=function(dt)
+        scan+=dt;phase+=dt;strike+=dt
+        if scan>.075 or (anchor and not anchor.Parent)then
+            local found=sword()
+            if found~=runtime.sword or (anchor and not anchor.Parent)then
+                if found then fitGlove(found)else clear()end
+            end
+            scan=0
+        end
+        if not glove then return end
+        local camera=workspace.CurrentCamera
+        if not camera then clear();return end
+        local native=tonumber((read("view","getSwing"))) or 0
+        local punch=math.max(sin(pi*math.clamp(strike/.275,0,1)),sin(pi*math.clamp(native,0,1)))
+        local dz=1.95/opt.size
+        local aspect=camera.ViewportSize.X/math.max(1,camera.ViewportSize.Y)
+        local x=math.min(1.09,.53*aspect)
+        local zoom=math.tan(math.rad(camera.FieldOfView or 70)*.5)
+        glove.bases[1]=camera.CFrame*cf((x-.48*punch)*dz/1.95,(-.64+.41*punch+.036*sin(phase*3))*dz/1.95,-(dz+.77*punch)*.7/math.max(.38,zoom))*rot(-.35-.57*punch,.28,-.24+.4*punch)
+        glove.flush()
+    end
+end)
+
+do
+    local audioService=game:GetService("SoundService")
+    local last,muting,untilTime=nil,nil,0
+    local soundNames,known={},setmetatable({},{__mode="k"})
+    local function prepare()
+        if not M.audio or next(soundNames)then return end
+        for _,k in ipairs({"attackStrong","attackWeak","attackSweep","attackKnockback","criticalHit"})do
+            local row=M.audio[k]
+            if row then for _,id in ipairs(row.idList or {})do soundNames[id]=k end end
+        end
+    end
+    local function close(o)
+        local parent=o.Parent
+        if not parent or not parent:IsA("Attachment")then return true end
+        local pos=read("move","getRenderPosition")
+        return not pos or (parent.WorldPosition-pos*block()).Magnitude<block()*2.2
+    end
+    local function silence(o)
+        if not muting or os.clock()>untilTime or not o.Parent or not runtime.sword then return end
+        if soundNames[o.SoundId]==muting and close(o)then o:Stop();muting=nil end
+    end
+    local function monitor(o)
+        if not o:IsA("Sound") or o.Name=="LucidPunch" or known[o]then return end
+        known[o]=o.Played and o.Played:Connect(function()silence(o)end) or true
+        if o.IsPlaying then silence(o)end
+    end
+    for _,root in ipairs({workspace.Terrain,audioService})do
+        for _,o in ipairs(root:GetDescendants())do monitor(o)end
+        connect(root.DescendantAdded,monitor)
+    end
+    connect(workspace.DescendantAdded,monitor)
+    local disconnect=runtime.disconnect
+    runtime.disconnect=function()
+        for o,c in pairs(known)do if c~=true then c:Disconnect()end end
+        table.clear(known)
+        disconnect()
+    end
+    local punch=make("Sound",screen,{Name="LucidPunch"})
+    local bass=make("EqualizerSoundEffect",punch,{LowGain=4,MidGain=0,HighGain=-3})
+    local function selectSource()
+        local preset=RS:FindFirstChild("BoxerHit")
+        local id=tonumber(script and script:GetAttribute("BoxerHitId")) or BOXER_HIT_ID
+        local source=preset and preset:IsA("Sound") and preset.SoundId or ""
+        if id>0 then source="rbxassetid://"..id end
+        local fallback=source==""
+        if fallback then
+            local info=M.audio and M.audio.attackStrong
+            source=info and info.idList and info.idList[1]
+        end
+        return source,fallback
+    end
+    local initial=selectSource()
+    if initial and initial~="" then punch.SoundId=initial end
+    runtime.play=function(preview)
+        local boxer=all.Boxer
+        if not preview and (not boxer.opt.enabled or not boxer.opt.sound or not runtime.sword)then return false end
+        local source,fallback=selectSource()
+        if not source or source==""then return false end
+        if punch.SoundId~=source then punch.SoundId=source end
+        punch.Volume=boxer.opt.volume;punch.PlaybackSpeed=fallback and .78 or 1
+        bass.Enabled=fallback
+        punch.TimePosition=0;punch:Play()
+        last=os.clock()
+        return punch.IsLoaded or fallback
+    end
+    runtime.events.server_attack_sound=function(id,name)
+        if typeof(id)=="string" and type(name)=="number" then id,name=name,id end
+        if not runtime.sword or not id or id~=read("entity","getLocalEntityId")then return end
+        if name~="attackStrong" and name~="attackWeak" and name~="attackKnockback" and name~="attackSweep" and name~="criticalHit" then return end
+        runtime.punch()
+        if not all.Boxer.opt.sound then return end
+        prepare()
+        if (last and os.clock()-last<.09) or runtime.play(false) then
+            muting=name;untilTime=os.clock()+.075
+            for s in pairs(known)do if s.IsPlaying then silence(s)end end
+        end
+    end
+end
+
+install("HitParticles","Custom Hit Particles","Частицы на месте попадания",function(m,opt,hud,accent,option,action)
+    option("style","Форма",{"Nova","Pixel","Petal"},"Nova",{"Искры","Пиксели","Лепестки"})
+    option("count","Количество",{6,10,16,24},mobile and 6 or 10)
+    option("life","Время",{.32,.56,.82},.56)
+    local saved,bursts={},{}
+    local function native(o)
+        if not o:IsA("ParticleEmitter") or not o.Parent then return false end
+        local name=(o.Parent.Name or ""):lower()
+        if name=="criticalparticles" or name=="enchantedhitparticles" or name=="damageindicatorparticles" then return true end
+        if M.images and o.Texture and o.Texture~="" then
+            return o.Texture==M.images.particleCritical or o.Texture==M.images.particleDamageIndicator or o.Texture==M.images.particleEnchantedHit
+        end
+        return false
+    end
+    local hidden=NumberSequence.new(1)
+    local function filter(o)
+        if opt.enabled and native(o) and not saved[o]then
+            saved[o]=o.Transparency;o.Transparency=hidden;o:Clear()
+        end
+    end
+    local function clean()
+        for o,old in pairs(saved)do if o.Transparency==hidden then o.Transparency=old end end
+        table.clear(saved)
+        for _,f in ipairs(bursts)do f.r.folder:Destroy()end
+        table.clear(bursts)
+    end
+    local function scan()
+        for _,o in ipairs(workspace.Terrain:GetDescendants())do filter(o)end
+    end
+    connect(workspace.Terrain.DescendantAdded,filter)
+    m.stop=clean
+    m.change=function()clean();if opt.enabled then scan()end end
+    local function hit(pos)
+        if not opt.enabled or not workspace.CurrentCamera or (workspace.CurrentCamera.CFrame.Position-pos).Magnitude>100 then return end
+        if #bursts>=(mobile and 3 or 6)then table.remove(bursts,1).r.folder:Destroy()end
+        local r=rig("LucidHit")
+        local f={r=r,age=0,parts={},pos=pos}
+        bursts[#bursts+1]=f
+        for i=1,opt.count do
+            local a=i*2*pi/opt.count+os.clock()
+            local dir=V(cos(a),.25+sin(i*4.12)*.88,sin(a))
+            local size=opt.style=="Nova" and V(.045,.045,.36) or opt.style=="Pixel" and V(.147,.147,.147) or V(.14,.059,.245)
+            local p=r.box(i,cf(),size,accent():Lerp(white,i%4*.19),.04)
+            if opt.style=="Petal"then
+                p.Size=V(1,1,1);make("SpecialMesh",p,{MeshType=Enum.MeshType.Sphere,Scale=size})
+            elseif opt.style=="Nova" and i%2==0 then ribbon(p,.071,accent(),.12,.24)end
+            p.CFrame=cf(pos)
+            f.parts[i]={p=p,dir=dir*(1.17+(i%4)*.26)}
+        end
+    end
+    action("Предпросмотр",function()
+        local cam=workspace.CurrentCamera
+        if cam then hit(cam.CFrame.Position+cam.CFrame.LookVector*7)end
+    end)
+    runtime.events.server_hit_particles=function(id)
+        if not opt.enabled or id==nil then return end
+        if type(id)=="table" then id=id.id end
+        local e=read("entity","getEntityView",id)
+        if not e or e.isHidden or e.isInvisible or e.isVanished then return end
+        local center=read("entity","getEntityDrawPosition",id) or e.position
+        if typeof(center)=="Vector3"then hit((center+V(0,.98*(e.scale or 1),0))*block())end
+    end
+    local checked=false
+    m.tick=function(dt)
+        if not checked and M.images then checked=true;scan()end
+        for o in pairs(saved)do
+            if not o.Parent then saved[o]=nil
+            elseif not native(o)then
+                if o.Transparency==hidden then o.Transparency=saved[o]end;saved[o]=nil
+            elseif o.Transparency~=hidden then saved[o]=o.Transparency;o.Transparency=hidden end
+        end
+        for i=#bursts,1,-1 do
+            local f=bursts[i];f.age+=dt
+            local u=f.age/opt.life
+            if u>=1 then f.r.folder:Destroy();table.remove(bursts,i)
+            else
+                for j,v in ipairs(f.parts)do
+                    local p=f.pos+v.dir*(1-(1-u)^3)+V(0,-1.13*u*u,0)
+                    v.p.Transparency=u*u
+                    f.r.bases[j]=opt.style=="Nova" and CFrame.lookAt(p,p+v.dir) or cf(p)*rot(u*4,j+u*7,u*3)
+                end
+                f.r.flush()
+            end
+        end
+    end
+end)
+
 install("EnchantGlint","Enchant Glint","Оружие и броня · свечение по контуру",function(m,opt,hud,accent,option,action)
 local onChange,onStop,onTick
 option("style","Материал",{"Liquid","Nebula","Glow","Frost","Rune","Prism","Pulse"},"Liquid",{"Поток","Туманность","Сияние","Иней","Руны","Призма","Пульс"})
@@ -1293,6 +1770,7 @@ local function hands(want,every)
     local idL,idR=stackKey(left),stackKey(right)
     local modelL,modelR=modelKey(left),modelKey(right)
     local function use(o,side)
+        if runtime.sword and (o==runtime.sword or o:IsDescendantOf(runtime.sword)) then return end
         local stack=right
         if side==2 then stack=left end
         if every or marked(o) or (stack and read("glint","isEnchanted",stack)) then
@@ -1304,7 +1782,7 @@ local function hands(want,every)
             end
         end
     end
-    if shown and shown~=vm then use(shown,1)end
+    if shown and shown~=vm and shown~=runtime.sword then use(shown,1)end
     if secondary then use(secondary,2)end
     if not vm then return end
     local function visit(parent,inherited,depth,insideArm)
@@ -1372,13 +1850,13 @@ local function rescan()
     if c then
         for _,o in ipairs(c:GetChildren())do
             if o:IsA("Tool") or o:IsA("Accessory") then
-                if marked(o) or every and o:IsA("Tool") then want(o:FindFirstChild("Handle"),true)end
+                if o~=runtime.sword and (marked(o) or every and o:IsA("Tool")) then want(o:FindFirstChild("Handle"),true)end
             elseif (o:IsA("BasePart") or o:IsA("Model")) and marked(o) then want(o,false)end
         end
         local armor=c:FindFirstChild("Armor",true)
         if armor then
             for _,p in ipairs(armor:GetDescendants())do
-                if p:IsA("BasePart") and (every or marked(p) or marked(armor))then want(p,false) end
+                if p:IsA("BasePart") and not runtime.covered[p] and (every or marked(p) or marked(armor))then want(p,false) end
                 if count>=(mobile and 10 or 14) then break end
             end
         end
@@ -1476,6 +1954,189 @@ end
 local function pip(parent,x,y,tint)
     local p=make("Frame",parent,{Position=U(x,y),Size=U(6,6),BorderSizePixel=0,BackgroundColor3=tint})
     round(p,6);return p
+end
+
+do
+local function container(name)
+    local root=pg:FindFirstChild("Hud")
+    local frame=root and root:FindFirstChild(name)
+    return frame and frame:FindFirstChild("Container")
+end
+local function rounded(o,radius,own,set)
+    local corner=o:FindFirstChildOfClass("UICorner")
+    if corner then set(corner,"CornerRadius",UDim.new(0,radius))else own(round(o,radius))end
+end
+local function nativeSkin(m,opt,find,build,update)
+    local set,own,restore=changes()
+    local current,view,elapsed=nil,nil,1
+    local function clear()
+        restore();current=nil;view=nil;elapsed=1
+    end
+    m.stop=clear;m.change=clear
+    m.tick=function(dt)
+        elapsed+=dt
+        if elapsed>.32 or (current and not current.Parent)then
+            local o=find()
+            if o~=current then
+                clear();current=o
+                if o then view=build(o,set,own)end
+            end
+            elapsed=0
+        end
+        if current and view and update then update(view,dt,set)end
+    end
+end
+install("Hotbar","Custom Hotbar","Штатные слоты и управление",function(m,opt,hud,accent,option)
+    option("style","Материал",{"Glass","Dark","Line"},"Glass",{"Стекло","Графит","Линия"})
+    option("speed","Анимация",{9,17,32},17)
+    local function build(c,set,own)
+        if c:IsA("ImageLabel") then set(c,"ImageTransparency",1)end
+        set(c,"BackgroundColor3",ink)
+        set(c,"BackgroundTransparency",opt.style=="Dark" and .08 or opt.style=="Glass" and .33 or .6)
+        rounded(c,9,own,set)
+        own(make("UIStroke",c,{Thickness=1,Color=white,Transparency=.69}))
+        if not c:FindFirstChildOfClass("UIGradient")then
+            own(make("UIGradient",c,{Color=ColorSequence.new(white,C(140,179,214)),Rotation=86,Transparency=transparency({0,.17,.22,0,1,.04})}))
+        end
+        local sel=c:FindFirstChild("Selector")
+        local mark=own(make("Frame",c,{Name="LucidSelection",Active=false,BorderSizePixel=0,BackgroundColor3=accent(),BackgroundTransparency=.82,Size=UDim2.fromScale(1/9,.98),ZIndex=(c.ZIndex or 1)+1}))
+        round(mark,7)
+        if opt.style~="Line" then make("UIStroke",mark,{Color=accent(),Thickness=1.6}) end
+        local stripe=make("Frame",mark,{Position=UDim2.fromScale(.21,.89),Size=UDim2.fromScale(.58,.062),BackgroundColor3=accent(),BorderSizePixel=0});round(stripe,5)
+        for i=1,8 do
+            own(make("Frame",c,{Name="LucidDivider",Size=UDim2.new(0,1,.46,0),Position=UDim2.fromScale((1+20*i)/182,.27),BackgroundColor3=white,BackgroundTransparency=.81,BorderSizePixel=0}))
+        end
+        if sel then
+            local function hide(o)
+                if o:IsA("GuiObject") then set(o,"BackgroundTransparency",1)end
+                if o:IsA("ImageLabel")then set(o,"ImageTransparency",1)end
+                if o:IsA("UIStroke")then set(o,"Enabled",false)end
+            end
+            hide(sel);for _,o in ipairs(sel:GetDescendants())do hide(o)end
+        end
+        return {selector=sel,mark=mark}
+    end
+    nativeSkin(m,opt,function()return container("Hotbar")end,build,function(v,dt)
+        local sel=v.selector
+        local goal
+        if sel and sel.Parent then
+            goal=sel.Position;v.mark.Size=sel.Size;v.mark.AnchorPoint=sel.AnchorPoint
+            v.mark.Visible=sel.Visible
+        else
+            local slot=tonumber((read("inv","getSelectedSlot_5"))) or 1
+            goal=UDim2.fromScale((1+20*math.clamp(slot-1,0,8))/182,0)
+        end
+        if not v.pos then v.pos=goal else v.pos=v.pos:Lerp(goal,1-math.exp(-dt*opt.speed))end
+        v.mark.Position=v.pos
+    end)
+end)
+install("Hearts","Custom Hearts","Основные, дополнительные и золотые сердца",function(m,opt,hud,accent,option)
+    option("style","Форма",{"Heart","Gem","Bar"},"Heart",{"Сердце","Кристалл","Сегмент"})
+    option("pulse","Пульс",{true,false},true,{"Да","Нет"})
+    -- Read each displayed sprite, including half hearts, instead of assuming 20 HP.
+    local state={["81886245946805"]=1,["121436422637206"]=.5,["104154562105998"]=0,["124569087499235"]=1,["97258280960974"]=.5}
+    local function find()
+        local c=container("Hotbar")
+        return c and (c:FindFirstChild("StatusHeath") or c:FindFirstChild("StatusHealth"))
+    end
+    local function build(c,set,own)
+        local rows={}
+        for _,name in ipairs({"HP","ExtraHP","AbsorptionHP"})do
+            local row=c:FindFirstChild(name)
+            if row then for _,icon in ipairs(row:GetChildren())do
+                if icon:IsA("ImageLabel") and icon.Name:lower():match("^heart%d+$")then
+                    local base=own(make("Frame",icon,{Name="LucidHeart",Size=UDim2.fromScale(1,1),BackgroundTransparency=1,ZIndex=(icon.ZIndex or 1)+1}))
+                    local clip=make("Frame",base,{ClipsDescendants=true,Size=UDim2.fromScale(1,1),BackgroundTransparency=1,ZIndex=base.ZIndex+1})
+                    local function glyph(parent,color,z)
+                        local t=label(parent,opt.style=="Heart" and "♥" or opt.style=="Gem" and "◆" or "▰",14,U(0,0),UDim2.fromScale(1,1))
+                        t.ZIndex=z;t.TextScaled=true;t.TextColor3=color;t.Font=Enum.Font.GothamBold
+                        t.TextStrokeTransparency=.24;t.TextTruncate=Enum.TextTruncate.None
+                        return t
+                    end
+                    local back=glyph(base,C(39,44,55),base.ZIndex)
+                    local tint=name=="AbsorptionHP" and C(255,209,71) or accent()
+                    local front=glyph(clip,tint,base.ZIndex+2)
+                    make("UIGradient",front,{Color=ColorSequence.new(white,C(181,166,200)),Rotation=90})
+                    table.insert(rows,{icon=icon,shift=icon:FindFirstChild("Shifted"),base=base,clip=clip,front=front,tint=tint,normal=icon.ImageTransparency})
+                end
+            end end
+        end
+        return rows
+    end
+    local elapsed=1
+    nativeSkin(m,opt,find,build,function(rows,dt,set)
+        elapsed+=dt;if elapsed<.046 then return end;elapsed=0
+        for _,v in ipairs(rows)do
+            local key=tostring(v.icon.Image):match("(%d+)$")
+            local value=state[key]
+            if value~=nil then
+                set(v.icon,"ImageTransparency",1)
+                if v.shift then set(v.shift,"ImageTransparency",1)end
+                v.base.Visible=true
+                if value~=v.value then
+                    v.value=value;v.age=0;v.clip.Visible=value>0
+                    v.clip.Size=UDim2.fromScale(value,1)
+                    v.front.Size=UDim2.fromScale(value==.5 and 2 or 1,1)
+                end
+                v.age+=.05
+                local bump=opt.pulse and math.max(0,1-v.age*3.5) or 0
+                v.front.TextColor3=v.tint:Lerp(white,bump)
+                v.base.Position=UDim2.fromScale(0,-bump*.19)
+            elseif v.base.Visible then
+                v.base.Visible=false;set(v.icon,"ImageTransparency",v.normal)
+            end
+        end
+    end)
+end)
+install("Scoreboard","Custom Scoreboard","Статистика и статус боя из игрового табло",function(m,opt,hud,accent,option)
+    option("style","Вид",{"Glass","Compact","Dark"},"Glass",{"Стекло","Компакт","Графит"})
+    option("scale","Размер",{.8,1,1.15},1)
+    local function build(c,set,own)
+        local list={}
+        for _,k in ipairs({"Level","Progress","Gold","Kills","Killstreak","Playtime","Group","Status"})do
+            local row=c:FindFirstChild(k)
+            local main=row and row:FindFirstChild("main")
+            if main and main:IsA("TextLabel")then
+                table.insert(list,{key=k,row=row,source=main})
+            end
+        end
+        if #list==0 then return end
+        for _,o in ipairs(c:GetDescendants())do
+            if o:IsA("TextLabel")then set(o,"TextTransparency",1);set(o,"TextStrokeTransparency",1)end
+            if o:IsA("ImageLabel")then set(o,"ImageTransparency",1)end
+            if o:IsA("GuiObject")then set(o,"BackgroundTransparency",1)end
+        end
+        set(c,"BackgroundTransparency",1)
+        if c:IsA("ImageLabel")then set(c,"ImageTransparency",1)end
+        local panel=own(make("Frame",c,{Name="LucidBoard",Size=U(196,172),BackgroundColor3=ink,BorderSizePixel=0,BackgroundTransparency=.1,ZIndex=(c.ZIndex or 1)+4}))
+        round(panel,15);plate(panel,"hud",nil,15)
+        tune(panel,ink,.12,opt.style=="Dark" and -.34 or -.06)
+        local scale=make("UIScale",panel,{Scale=opt.scale})
+        local title=c:FindFirstChild("Title")
+        local source=title and title:FindFirstChild("TextLabel")
+        local tag=label(panel,"",13,U(13,5),U(169,22));tag.TextXAlignment=Enum.TextXAlignment.Left;tag.TextColor3=accent();tag.ZIndex=panel.ZIndex+1
+        for _,row in ipairs(list)do
+            row.line=label(panel,"",12,U(12,30),U(172,18))
+            row.line.TextXAlignment=Enum.TextXAlignment.Left;row.line.RichText=true;row.line.ZIndex=tag.ZIndex
+        end
+        return {list=list,title=tag,source=source,panel=panel,scale=scale,c=c}
+    end
+    local elapsed=1
+    nativeSkin(m,opt,function()return container("Scoreboard")end,build,function(v,dt)
+        elapsed+=dt;if elapsed<.2 then return end;elapsed=0
+        v.title.Text=v.source and (v.source.ContentText or v.source.Text) or "LUCID"
+        local y=29
+        for _,row in ipairs(v.list)do
+            local text=row.source.Text
+            row.line.Visible=row.row.Visible and row.source.Visible and text~="" and (opt.style~="Compact" or row.key~="Group" and row.key~="Progress" and row.key~="Playtime")
+            if row.line.Visible then
+                row.line.Text=text;row.line.Position=U(12,y);y+=19
+            end
+        end
+        v.panel.Size=U(196,y+9)
+        v.scale.Scale=math.min(opt.scale,math.max(.55,v.c.AbsoluteSize.X/196),math.max(.55,v.c.AbsoluteSize.Y/(y+9)))
+    end)
+end)
 end
 
 install("Keystrokes","Keystrokes","Движение и нажатия за секунду",function(m,opt,hud,accent,option,action)
@@ -1915,6 +2576,7 @@ end)
 local function unload(external)
     if dead then return end
     dead=true
+    runtime.disconnect()
     for _,c in ipairs(wires) do c:Disconnect() end
     for i=#order,1,-1 do local m=order[i];if m.stop then pcall(m.stop)end end
     for key in pairs(suppressed) do hideNative(key,false) end
@@ -1939,7 +2601,7 @@ local function report()
         local count=0
         for _ in pairs(M) do count+=1 end
         local active=0;for _,f in ipairs(order)do if f.opt.enabled then active+=1 end end
-        info.Text=active.."/10 включено    /    "..(count>0 and ("Модули игры · "..count.."/12") or "Стандартный Roblox")
+        info.Text=active.."/17 включено    /    "..(count>0 and ("Модули игры · "..count.."/15") or "Стандартный Roblox")
     end
 end
 style();show(nil)
@@ -1949,7 +2611,7 @@ connect(Run.RenderStepped,function(dt)
     age+=dt;check+=dt;poll+=dt
     if check>=4 then check=0;discover() end
     if age>.25 then
-        age=0
+        age=0;runtime.listen();
         if all.Crosshair.opt.enabled then hideNative("Crosshair",true) end
         if panel.Visible then report() end
     end
