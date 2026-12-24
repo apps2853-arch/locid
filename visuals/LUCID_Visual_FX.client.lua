@@ -137,7 +137,7 @@ local function read(key,method,...)
         if ok then return a,b,c end
     end
 end
-local dirs={Client={equipment="CharacterEquipment",body="PlayerBodies",cam="CameraController",move="MovementController_5",view="ViewmodelController",
+local dirs={Client={body="PlayerBodies",cam="CameraController",move="MovementController_5",view="ViewmodelController",
     fx="ActiveEffects",entity="EntityRenderer",combat="CombatController_5",inv="InventoryController_5",glint="GlintRenderer"},
     Shared={items="ItemLookup",cfg="Config",pot="PotionEffects",prop="PropertyValues"}}
 local loading={}
@@ -225,7 +225,7 @@ local themes={
     Paper={C(232,238,244),C(205,216,230),C(26,35,47)},Mist={C(26,44,55),C(40,67,80),white},
     Retro={C(42,31,29),C(76,51,42),C(255,227,180)}
 }
-local launch=button(screen," LUCID FX 3",U(12,68),U(108,37))
+local launch=button(screen," LUCID FX 4",U(12,68),U(108,37))
 local jewel=make("Frame",launch,{Size=U(8,8),Position=U(11,14),Rotation=45,BorderSizePixel=0});round(jewel,2)
 local launchRim=make("UIStroke",launch,{ApplyStrokeMode=Enum.ApplyStrokeMode.Border,Transparency=.56})
 local groupOf={Hotbar=2,Scoreboard=2,Crosshair=2,Keystrokes=2,DynamicIsland=2,TargetHUD=2,PotionHUD=2,
@@ -789,108 +789,17 @@ end
 m.change,m.stop,m.tick=onChange,onStop,onTick
 end)
 
-install("Wings","Wings","Крылья с элитрами и без · от третьего лица",function(m,opt,hud,accent,option,action)
+install("Wings","Wings","С элитрами и без · вид от третьего лица",function(m,opt,hud,accent,option,action)
 local onChange,onStop,onTick
 option("style","Стиль",{"Angel","Moth","Dragon","Ribbon","Crystal","Solar"},"Moth",{"Ангел","Мотылёк","Дракон","Ленты","Кристалл","Солнечные"})
 option("size","Размах",{.75,1,1.35,1.65},1)
 option("speed","Анимация",{.5,1,1.8},1)
 local model,previous,time,speed,lift=nil,nil,0,0,0
-local native,cape,lastBody
-local listeners={}
-local masked={}
-local spread,arrival,scan=0,0,0
-local function restore(p)
-    local state=masked[p]
-    if not state then return end
-    masked[p]=nil
-    if p[state.key]==state.hidden then p[state.key]=state.value end
-end
-local function mask(p)
-    if masked[p] then return end
-    local key,hidden
-    if p:IsA("BasePart") or p:IsA("Decal") then
-        key,hidden="Transparency",1
-    elseif p:IsA("SurfaceGui") then
-        key,hidden="Enabled",false
-    else return end
-    masked[p]={key=key,value=p[key],hidden=hidden}
-    p[key]=hidden
-end
-local function watch(folder)
-    if not folder then return end
-    mask(folder)
-    table.insert(listeners,folder.DescendantAdded:Connect(mask))
-    table.insert(listeners,folder.DescendantRemoving:Connect(restore))
-    for _,p in ipairs(folder:GetDescendants()) do mask(p) end
-end
-local function bindNative(folder,cloak)
-    if folder==native and cloak==cape then return end
-    for _,c in ipairs(listeners) do c:Disconnect() end
-    table.clear(listeners)
-    for p in pairs(masked) do restore(p) end
-    native,cape=folder,cloak
-    watch(native)
-    watch(cape)
-end
 local function clear()
-    bindNative(nil)
     if model then model.folder:Destroy();model=nil end
-    previous=nil;speed=0;lift=0;spread=0;arrival=0;scan=0;lastBody=nil
+    previous=nil;speed=0;lift=0
 end
 onChange=clear;onStop=clear
-local function equipmentFolders(owner)
-    if not owner then return nil,nil end
-    return owner:FindFirstChild("Wings",true),owner:FindFirstChild("Cape",true)
-end
-local function findNative(body,torso,dt)
-    local eq=read("equipment","findEquipmentModel",player)
-    local wings,cloak
-    if typeof(eq)=="Instance" then wings,cloak=equipmentFolders(eq) end
-    if wings and cloak then return wings,cloak end
-    scan=scan-dt
-    if scan>0 then
-        return wings or (native and native.Parent and native),cloak or (cape and cape.Parent and cape)
-    end
-    scan=.1
-    local function collect(owner)
-        local a,b=equipmentFolders(owner)
-        wings=wings or a
-        cloak=cloak or b
-    end
-    collect(body)
-    if player.Character~=body then collect(player.Character) end
-    local group=workspace:FindFirstChild("CharacterEquipment")
-    if not group or (wings and cloak) then return wings,cloak end
-    local function ours(p)
-        return p and (p==torso or (body and p:IsDescendantOf(body))
-            or (player.Character and p:IsDescendantOf(player.Character)))
-    end
-    local closest,best,second=nil,math.huge,math.huge
-    for _,owner in ipairs(group:GetChildren()) do
-        if owner:FindFirstChild("Wings") or owner:FindFirstChild("Cape") then
-            local distance=math.huge
-            for _,w in ipairs(owner:GetDescendants()) do
-                if w:IsA("JointInstance") or w:IsA("WeldConstraint") then
-                    if ours(w.Part0) or ours(w.Part1) then
-                        collect(owner)
-                        if wings and cloak then return wings,cloak end
-                        break
-                    end
-                    -- The rendered Body may be separate from Player.Character.
-                    for _,p in pairs({w.Part0,w.Part1}) do
-                        if p.Name=="Torso" and p.Parent and p.Parent.Name=="Body" then
-                            distance=math.min(distance,(p.Position-torso.Position).Magnitude)
-                        end
-                    end
-                end
-            end
-            if distance<best then second=best;best=distance;closest=owner
-            elseif distance<second then second=distance end
-        end
-    end
-    if not wings and not cloak and best<.75 and second>best+.35 then collect(closest) end
-    return wings,cloak
-end
 local sides={-1,1}
 local function build()
     local r=rig("LucidWings");model=r
@@ -1094,32 +1003,24 @@ local function build()
     end
 end
 onTick=function(dt)
-    local body=char()
-    if body~=lastBody and model then clear() end
-    local cam=workspace.CurrentCamera
+    if read("cam","isFirstPerson") then if model then clear()end;return end
     local torso=bodyPart("Torso")
-    if not torso or not cam or read("cam","isFirstPerson")
-        or (cam.CFrame.Position-torso.Position).Magnitude<2 then
-        if model then clear() end
-        return
+    local cam=workspace.CurrentCamera
+    if not torso or not cam or (cam.CFrame.Position-torso.Position).Magnitude<2 then
+        if model then clear() end;return
     end
-    local folder,cloak=findNative(body,torso,dt)
-    lastBody=body
-    if not model then build() end
-    local flying=read("move","isGliding")
-    spread=spread+((flying and 1 or 0)-spread)*(1-math.exp(-dt*8))
-    arrival=math.min(1,arrival+dt*3)
+    if not model then build()end
     speed=speedSample(previous,torso.Position,dt,speed)
     local rising=previous and math.clamp((torso.Position.Y-previous.Y)/math.max(.01,dt*17),-1,1) or 0
     lift+=(rising-lift)*(1-math.exp(-dt*7))
-    previous=torso.Position;time=time+dt*opt.speed*(2.3+speed*.94+spread*1.6)
+    previous=torso.Position;time+=dt*opt.speed*(2.3+speed*.94)
     local b,z=model.bases,opt.size
     local origin=torso.CFrame*cf(0,.19,.86)
     b[1]=origin
     for index,side in ipairs(sides)do
         local stroke=sin(time)
-        local fold=.21+speed*.10+stroke*(opt.style=="Moth" and .24 or .145)+.74*(1-arrival)^2-.22*spread
-        local hinge=origin*cf(side*.15,0,.04)*rot(0,-side*fold,side*(.075*stroke+.14*lift+.23*spread-.34*(1-arrival)^2))
+        local fold=.24+speed*.28+stroke*(opt.style=="Moth" and .31 or .145)
+        local hinge=origin*cf(side*.15,0,.04)*rot(0,-side*fold,side*(.075*stroke+.14*lift))
         local joint=hinge*cf(side*1.25*z,.95*z,0)
         b[index*2]=hinge
         if opt.style=="Moth" then
@@ -1136,13 +1037,6 @@ onTick=function(dt)
         end
     end
     model.flush()
-    bindNative(folder,cloak)
-    for p,state in pairs(masked) do
-        if p[state.key]~=state.hidden then
-            state.value=p[state.key]
-            p[state.key]=state.hidden
-        end
-    end
 end
 
 m.change,m.stop,m.tick=onChange,onStop,onTick
